@@ -14,7 +14,6 @@ import {
   AdminFormItem,
   AdminNumberInput,
   TemplateFormPage,
-  TemplateFormSection,
   type AdminAttachment,
   type AdminProFormEditableListField,
   usePageReturnNavigation,
@@ -29,6 +28,7 @@ import {
   uploadProjectContractAttachment,
 } from '../../../api/projectApi';
 import { getArchiveOptionsByTypeName } from '../../../api/archiveApi';
+import { getSidmFormLayout } from '../../../shared/sidmFormLayouts';
 import type { ProjectContractFormValues } from '../types';
 import {
   COMMON_ATTACHMENT_ACCEPT,
@@ -218,13 +218,13 @@ export function ProjectContractFormPage() {
         message.success(exists ? '合同保存成功' : '合同创建成功');
         returnToSource();
       }}
-    >
-      <TemplateFormSection title="合同信息">
-        <div className="admin-template-form-page__grid">
-          <AdminProFormText name="contractCode" label="合同编码" rules={[{ required: true, message: '请输入合同编码' }]} fieldProps={{ maxLength: 100 }} />
-          <AdminProFormText name="contractName" label="合同名称" rules={[{ required: true, message: '请输入合同名称' }]} fieldProps={{ maxLength: 200 }} />
-          <AdminProFormSelect name="supplierId" label="供应商" options={supplierOptions} rules={[{ required: true, message: '请选择供应商' }]} />
-          <AdminProFormDatePicker name="signedDate" label="签订时间" rules={[{ required: true, message: '请选择签订时间' }]} fieldProps={{ maxDate: dayjs() }} />
+      layout={getSidmFormLayout(exists ? 'contract_update' : 'contract_create')}
+      fields={{
+        contract_code: <AdminProFormText name="contractCode" label="合同编码" rules={[{ required: true, message: '请输入合同编码' }]} fieldProps={{ maxLength: 100 }} />,
+        contract_name: <AdminProFormText name="contractName" label="合同名称" rules={[{ required: true, message: '请输入合同名称' }]} fieldProps={{ maxLength: 200 }} />,
+        supplier_id: <AdminProFormSelect name="supplierId" label="供应商" options={supplierOptions} rules={[{ required: true, message: '请选择供应商' }]} />,
+        signed_date: <AdminProFormDatePicker name="signedDate" label="签订时间" rules={[{ required: true, message: '请选择签订时间' }]} fieldProps={{ maxDate: dayjs() }} />,
+        contract_amount: (
           <AdminProFormMoney
             name="contractAmount"
             label="合同金额（元）"
@@ -235,6 +235,8 @@ export function ProjectContractFormPage() {
             ]}
             fieldProps={{ inputMode: 'decimal' }}
           />
+        ),
+        remark: (
           <AdminProFormTextArea
             name="remark"
             label="备注"
@@ -242,6 +244,8 @@ export function ProjectContractFormPage() {
             fieldProps={{ rows: 3, maxLength: 1000 }}
             placeholder="请输入备注"
           />
+        ),
+        attachments: (
           <AdminFormItem label="合同附件" className="admin-template-form-page__field is-full">
             <AdminAttachmentUpload
               accept={COMMON_ATTACHMENT_ACCEPT}
@@ -283,22 +287,24 @@ export function ProjectContractFormPage() {
               hint={`${COMMON_ATTACHMENT_TYPE_HINT}，单个文件不超过 20MB，最多 10 个；选择后随合同保存上传。`}
             />
           </AdminFormItem>
-        </div>
-      </TemplateFormSection>
-      <TemplateFormSection title="付款阶段">
-        <AdminProFormEditableList
-          name="stages"
-          fields={stageFields}
-          rules={[{
-            validator: async (_: unknown, stages: ProjectContractFormValues['stages']) => {
-              if (!isPaymentRatioTotalValid((stages || []).map((stage) => stage?.paymentRatio))) {
-                throw new Error('付款比例合计必须等于100%');
-              }
-            },
-          }]}
-          creatorRecord={() => ({ stageName: '', paymentRatio: '', plannedAmount: '' })}
-        />
-      </TemplateFormSection>
-    </TemplateFormPage>
+        ),
+        stages: (
+          <div className="admin-template-form-page__field is-full">
+            <AdminProFormEditableList
+              name="stages"
+              fields={stageFields}
+              rules={[{
+                validator: async (_: unknown, stages: ProjectContractFormValues['stages']) => {
+                  if (!isPaymentRatioTotalValid((stages || []).map((stage) => stage?.paymentRatio))) {
+                    throw new Error('付款比例合计必须等于100%');
+                  }
+                },
+              }]}
+              creatorRecord={() => ({ stageName: '', paymentRatio: '', plannedAmount: '' })}
+            />
+          </div>
+        ),
+      }}
+    />
   );
 }

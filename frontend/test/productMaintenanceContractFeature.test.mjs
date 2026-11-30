@@ -35,6 +35,7 @@ test('运维合同表单复用标准页面、金额时间、供应商和附件�
     assert.match(form, new RegExp(label));
   }
   assert.match(form, /TemplateFormPage/);
+  assert.match(form, /layout=\{getSidmFormLayout\(editing \? 'product_maintenance_contract_update' : 'product_maintenance_contract_create'\)\}/);
   assert.match(form, /AdminProFormMoney/);
   assert.match(form, /AdminProFormDatePicker/);
   assert.match(form, /getArchiveOptionsByTypeName\('供应商'\)/);

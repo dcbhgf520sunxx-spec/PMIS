@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { App } from 'antd';
 import { ProForm, type ProFormInstance } from '@ant-design/pro-components';
@@ -11,6 +11,9 @@ import { SectionTitle } from '../SectionTitle';
 import { ApiError } from '../../../api/apiError';
 import './index.css';
 import { UNSAVED_CHANGES_MESSAGE, useUnsavedChangesGuard } from './useUnsavedChangesGuard';
+import { resolveFormLayout, type TemplateFormLayout } from './formLayout';
+
+export type { TemplateFormLayout } from './formLayout';
 
 type TemplateFormPageProps<T extends Record<string, unknown>> = {
   title: string;
@@ -23,7 +26,9 @@ type TemplateFormPageProps<T extends Record<string, unknown>> = {
   notFound?: boolean;
   onRetry?: () => void;
   titleExtra?: ReactNode;
-  children: ReactNode;
+  layout?: TemplateFormLayout;
+  fields?: Record<string, ReactNode>;
+  children?: ReactNode;
   onSubmit: (values: T) => Promise<void> | void;
   onSubmitError?: (error: unknown, form: ProFormInstance<T>) => boolean | void;
   fieldNameMap?: Record<string, string | string[]>;
@@ -63,6 +68,8 @@ export function TemplateFormPage<T extends Record<string, unknown>>({
   notFound,
   onRetry,
   titleExtra,
+  layout,
+  fields,
   children,
   onSubmit,
   onSubmitError,
@@ -142,6 +149,13 @@ export function TemplateFormPage<T extends Record<string, unknown>>({
           onValuesChange={() => setDirty(true)}
         >
           <div className="admin-template-form-page">
+            {layout && fields ? resolveFormLayout(layout, fields).map((section) => (
+              <TemplateFormSection key={section.key} title={section.title}>
+                <div className="admin-template-form-page__grid">
+                  {section.fields.map(({ name, node }) => <Fragment key={name}>{node}</Fragment>)}
+                </div>
+              </TemplateFormSection>
+            )) : null}
             {children}
           </div>
         </FormPage>

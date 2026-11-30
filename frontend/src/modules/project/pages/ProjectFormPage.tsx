@@ -1,8 +1,9 @@
+import { getSidmFormLayout } from '../../../shared/sidmFormLayouts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { App } from 'antd';
 import { ProForm } from '@ant-design/pro-components';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { AdminProFormRichDescription, AdminProFormDatePicker, AdminProFormSelect, AdminProFormText, AdminProFormTextArea, TemplateFormPage, TemplateFormSection, usePageReturnNavigation } from '../../../components/admin';
+import { AdminProFormRichDescription, AdminProFormDatePicker, AdminProFormSelect, AdminProFormText, AdminProFormTextArea, TemplateFormPage, usePageReturnNavigation } from '../../../components/admin';
 import { createProject, getProject, getProjectRequirementOptions, updateProject } from '../../../api/projectApi';
 import { getProductOptions } from '../../../api/productApi';
 import { getUserOptions } from '../../../api/userApi';
@@ -105,27 +106,21 @@ export function ProjectFormPage({ mode }: { mode: 'create' | 'edit' }) {
       message.success(mode === 'create' ? '新增成功' : '保存成功');
       returnToSource();
     }}
-  >
-    <TemplateFormSection title="基本信息">
-      <div className="admin-template-form-page__grid">
-        <AdminProFormText name="name" label="项目名称" rules={[{ required: true, message: '请输入项目名称' }]} fieldProps={{ maxLength: 200 }} />
-        <AdminProFormSelect name="productId" label="所属产品" options={products} rules={[{ required: true, message: '请选择所属产品' }]} fieldProps={{ onChange: handleProductChange }} />
-        <AdminProFormSelect name="requirementId" label="所属需求" options={requirementOptions} rules={[{ required: true, message: '请选择所属需求' }]} fieldProps={{ onChange: handleRequirementChange }} />
-        <AdminProFormSelect name="ownerId" label="负责人" options={users} rules={[{ required: true, message: '请选择负责人' }]} />
-        <AdminProFormSelect name="priority" label="优先级" options={[{ label: '低', value: 0 }, { label: '中', value: 1 }, { label: '高', value: 2 }]} disabled />
-        <AdminProFormDatePicker name="startDate" label="启动时间" />
-        <AdminProFormDatePicker name="expectedEndDate" label="预计完成时间" rules={[{ required: true, message: '请选择预计完成时间' }]} />
-        <AdminProFormSelect name="memberIds" label="项目成员" mode="multiple" options={users} />
-        <AdminProFormRichDescription name="description" label="项目描述" className="admin-template-form-page__field is-full" onUploadImage={uploadRichTextImage} />
-        <BusinessAttachmentField ref={attachmentRef} apiPath="/projects" businessId={mode === 'edit' ? params.id : undefined} />
-      </div>
-    </TemplateFormSection>
-    {mode === 'edit' && initial?.requirementId && selectedRequirementId !== initial.requirementId && originalType ? <TemplateFormSection title="原需求恢复状态"><RequirementReleaseFields requirementType={originalType} prefix="requirementRelease" /></TemplateFormSection> : null}
-    <TemplateFormSection title="进展与风险">
-      <div className="admin-template-form-page__grid">
-        <AdminProFormTextArea name="progressText" label="进度记录" fieldProps={{ rows: 4 }} formItemProps={{className:'admin-template-form-page__field is-full'}} />
-        <AdminProFormTextArea name="riskText" label="风险记录" fieldProps={{ rows: 4 }} formItemProps={{className:'admin-template-form-page__field is-full'}} />
-      </div>
-    </TemplateFormSection>
-  </TemplateFormPage>;
+    layout={getSidmFormLayout(mode === 'edit' ? 'project_update' : 'project_create')}
+    fields={{
+      name: <AdminProFormText name="name" label="项目名称" rules={[{ required: true, message: '请输入项目名称' }]} fieldProps={{ maxLength: 200 }} />,
+      product_id: <AdminProFormSelect name="productId" label="所属产品" options={products} rules={[{ required: true, message: '请选择所属产品' }]} fieldProps={{ onChange: handleProductChange }} />,
+      requirement_id: <AdminProFormSelect name="requirementId" label="所属需求" options={requirementOptions} rules={[{ required: true, message: '请选择所属需求' }]} fieldProps={{ onChange: handleRequirementChange }} />,
+      owner_id: <AdminProFormSelect name="ownerId" label="负责人" options={users} rules={[{ required: true, message: '请选择负责人' }]} />,
+      priority: <AdminProFormSelect name="priority" label="优先级" options={[{ label: '低', value: 0 }, { label: '中', value: 1 }, { label: '高', value: 2 }]} disabled />,
+      start_date: <AdminProFormDatePicker name="startDate" label="启动时间" />,
+      expected_end_date: <AdminProFormDatePicker name="expectedEndDate" label="预计完成时间" rules={[{ required: true, message: '请选择预计完成时间' }]} />,
+      member_ids: <AdminProFormSelect name="memberIds" label="项目成员" mode="multiple" options={users} />,
+      description: <AdminProFormRichDescription name="description" label="项目描述" className="admin-template-form-page__field is-full" onUploadImage={uploadRichTextImage} />,
+      attachments: <BusinessAttachmentField ref={attachmentRef} apiPath="/projects" businessId={mode === 'edit' ? params.id : undefined} />,
+      requirement_release: mode === 'edit' && initial?.requirementId && selectedRequirementId !== initial.requirementId && originalType ? <div className="admin-template-form-page__field is-full"><RequirementReleaseFields requirementType={originalType} prefix="requirementRelease" /></div> : null,
+      progress_text: <AdminProFormTextArea name="progressText" label="进度记录" fieldProps={{ rows: 4 }} formItemProps={{className:'admin-template-form-page__field is-full'}} />,
+      risk_text: <AdminProFormTextArea name="riskText" label="风险记录" fieldProps={{ rows: 4 }} formItemProps={{className:'admin-template-form-page__field is-full'}} />
+    }}
+  />;
 }

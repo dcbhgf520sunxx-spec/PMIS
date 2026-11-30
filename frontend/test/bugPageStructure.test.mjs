@@ -20,13 +20,13 @@ test('BUG 类型和解决方案均来自基础档案', () => {
 
 test('BUG 标题和富文本描述依次独占整行', () => {
   const source = read('src/modules/bug/pages/BugFormPage.tsx');
-  const title = source.indexOf('name="title"');
-  const description = source.indexOf('name="description"');
-  const sourceType = source.indexOf('name="sourceType"');
-  assert.ok(title >= 0 && description > title && sourceType > description);
+  const layout = JSON.parse(read('../shared/sidm-form-layouts.json')).forms.bug;
+  assert.deepEqual(layout.sections[0].fields.slice(0, 3), ['title', 'description', 'source_type']);
+  assert.match(source, /layout=\{getSidmFormLayout\(/);
   assert.match(source, /name="title"[\s\S]*?is-full/);
   assert.match(source, /AdminProFormRichDescription name="description"[\s\S]*?is-full/);
-  assert.match(source, /TemplateFormSection title="处理信息"[\s\S]*?label="指派给"/);
+  assert.deepEqual(layout.sections[1], { title: '处理信息', fields: ['assignee_id'] });
+  assert.match(source, /assignee_id:\s*<AdminProFormSelect name="assigneeId" label="指派给"/);
 });
 
 test('BUG 列表提供真实计数、批量操作和完整列', () => {

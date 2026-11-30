@@ -5,7 +5,6 @@ import {
   AdminProFormText,
   AdminProFormTextArea,
   TemplateFormPage,
-  TemplateFormSection,
   useAdminFeedback
 } from '../../../../components/admin';
 import { ComponentEntry } from '../components/ComponentEntry';
@@ -19,7 +18,7 @@ export function FormTemplateDemo() {
       <div className="design-system-page__input-panel-head">
         <h3>TemplateFormPage</h3>
         <ComponentEntry name="TemplateFormPage / TemplateFormSection / AdminProForm*" />
-        <p>新增和编辑页统一从这个入口接入。页面标题、右上角取消/保存、表单分组、字段网格都由模板承接，业务页只替换字段和提交逻辑。</p>
+        <p>新增和编辑页统一从这个入口接入。用 layout 定义分组顺序、fields 提供字段控件，模板承接标题、保存取消、分组和网格；已有 children 组合方式继续支持。</p>
         <div className="design-system-page__template-mode-switch">
           <AdminSegmented
             size="small"
@@ -53,9 +52,12 @@ export function FormTemplateDemo() {
           onSubmit={async () => {
             message.success('已触发表单模板保存');
           }}
-        >
-          <TemplateFormSection title="基本信息">
-            <div className="admin-template-form-page__grid">
+          layout={{ sections: [
+            { title: '基本信息', fields: ['employeeNo', 'realName', 'phone', 'roleIds'] },
+            { title: '补充信息', fields: ['remark'] }
+          ] }}
+          fields={{
+            employeeNo: (
               <AdminProFormText
                 className="admin-template-form-page__field"
                 formItemProps={{ className: 'admin-template-form-page__field' }}
@@ -63,6 +65,8 @@ export function FormTemplateDemo() {
                 label="工号"
                 rules={[{ required: true, message: '请输入工号' }]}
               />
+            ),
+            realName: (
               <AdminProFormText
                 className="admin-template-form-page__field"
                 formItemProps={{ className: 'admin-template-form-page__field' }}
@@ -70,6 +74,8 @@ export function FormTemplateDemo() {
                 label="姓名"
                 rules={[{ required: true, message: '请输入姓名' }]}
               />
+            ),
+            phone: (
               <AdminProFormText
                 className="admin-template-form-page__field"
                 formItemProps={{ className: 'admin-template-form-page__field' }}
@@ -77,6 +83,8 @@ export function FormTemplateDemo() {
                 label="手机号"
                 rules={[{ required: true, message: '请输入手机号' }]}
               />
+            ),
+            roleIds: (
               <AdminProFormSelect
                 className="admin-template-form-page__field"
                 formItemProps={{ className: 'admin-template-form-page__field' }}
@@ -89,20 +97,18 @@ export function FormTemplateDemo() {
                 ]}
                 rules={[{ required: true, message: '请选择所属角色' }]}
               />
-            </div>
-          </TemplateFormSection>
-          <TemplateFormSection title="补充信息">
-            <div className="admin-template-form-page__grid">
+            ),
+            remark: (
               <AdminProFormTextArea
-                className="admin-template-form-page__field is-wide"
-                formItemProps={{ className: 'admin-template-form-page__field is-wide' }}
+                className="admin-template-form-page__field is-full"
+                formItemProps={{ className: 'admin-template-form-page__field is-full' }}
                 name="remark"
                 label="备注"
                 fieldProps={{ rows: 3 }}
               />
-            </div>
-          </TemplateFormSection>
-        </TemplateFormPage>
+            )
+          }}
+        />
       </div>
     </div>
   );

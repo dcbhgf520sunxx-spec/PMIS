@@ -35,9 +35,10 @@ test('合同表单和路由位于项目管理内部', async () => {
   const api = await read('../src/api/projectApi.ts');
   assert.match(routes, /projects\/:id\/contract/);
   assert.match(routes, /projects\/:id\/contract-detail/);
-  for (const label of ['合同编码', '合同名称', '供应商', '签订时间', '合同金额（元）', '付款阶段']) {
+  for (const label of ['合同编码', '合同名称', '供应商', '签订时间', '合同金额（元）']) {
     assert.match(form, new RegExp(label));
   }
+  assert.match(form, /layout=\{getSidmFormLayout\(exists \? 'contract_update' : 'contract_create'\)\}/);
   assert.doesNotMatch(form, /label="所属项目"/);
   assert.match(form, /AdminProFormSelect/);
   assert.match(form, /getArchiveOptionsByTypeName\('供应商'\)/);
@@ -83,7 +84,7 @@ test('付款阶段复用底座可编辑明细表单', async () => {
   const form = await read('../src/modules/project/pages/ProjectContractFormPage.tsx');
   assert.match(form, /AdminProFormEditableList/);
   assert.match(form, /fields=\{stageFields\}/);
-  assert.match(form, /TemplateFormSection title="付款阶段"/);
+  assert.match(form, /stages:\s*\(\s*<div className="admin-template-form-page__field is-full">\s*<AdminProFormEditableList/);
   assert.doesNotMatch(form, /label="付款阶段"/);
   assert.match(form, /title: '阶段名称'/);
   assert.match(form, /title: '计划金额（元）'/);
@@ -210,12 +211,9 @@ test('合同新增编辑复用底座上传组件并支持多个附件', async ()
   const api = await read('../src/api/projectApi.ts');
   const types = await read('../src/modules/project/types.ts');
 
-  const contractSectionStart = form.indexOf('<TemplateFormSection title="合同信息">');
-  const attachmentFieldStart = form.indexOf('<AdminFormItem label="合同附件"');
-  const paymentSectionStart = form.indexOf('<TemplateFormSection title="付款阶段">');
-  assert.ok(contractSectionStart >= 0 && contractSectionStart < attachmentFieldStart);
-  assert.ok(attachmentFieldStart < paymentSectionStart);
-  assert.doesNotMatch(form, /TemplateFormSection title="合同附件"/);
+  assert.match(form, /attachments:\s*\(\s*<AdminFormItem label="合同附件"/);
+  assert.match(form, /layout=\{getSidmFormLayout\(exists \? 'contract_update' : 'contract_create'\)\}/);
+  assert.doesNotMatch(form, /<TemplateFormSection/);
   assert.match(form, /AdminAttachmentUpload/);
   assert.match(form, /type AdminAttachment/);
   assert.doesNotMatch(form, /\bAdminUpload\b/);
