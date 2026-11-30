@@ -561,7 +561,8 @@ function collectSemanticViolations(files) {
 
           let parent = node.parent;
           while (parent && parent !== sourceFile) {
-            if (ts.isJsxElement(parent) && jsxTagName(parent, sourceFile) === 'TemplateFormPage') break;
+            if ((ts.isJsxElement(parent) || ts.isJsxSelfClosingElement(parent))
+              && jsxTagName(parent, sourceFile) === 'TemplateFormPage') break;
             parent = parent.parent;
           }
           if (!parent || parent === sourceFile) {

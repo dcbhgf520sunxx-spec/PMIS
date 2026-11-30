@@ -13,7 +13,9 @@ test('项目表单保持产品在前并支持产品和需求双向联动', () =>
 
   assert.match(form, /getProjectRequirementOptions/);
   assert.match(form, /productId\s*\?\s*requirements\.filter\(\(requirement\)\s*=>\s*requirement\.productId\s*===\s*productId\)\s*:\s*requirements/);
-  assert.ok(form.indexOf('name="productId"') < form.indexOf('name="requirementId"'), '所属产品必须保持在所属需求前面');
+  const fields = JSON.parse(read('../shared/sidm-form-layouts.json')).forms.project.sections[0].fields;
+  assert.ok(fields.indexOf('product_id') >= 0 && fields.indexOf('product_id') < fields.indexOf('requirement_id'), '所属产品必须保持在所属需求前面');
+  assert.match(form, /layout=\{getSidmFormLayout\(/);
   assert.match(form, /name="requirementId" label="所属需求"[^\n]*?required\s*:\s*true/);
   assert.doesNotMatch(form, /name="requirementId"[^\n]*?disabled=/);
   assert.match(form, /handleProductChange/);

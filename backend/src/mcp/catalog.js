@@ -1,6 +1,7 @@
 const { definition: ontologyDefinition, requiredMenus: ontologyMenus } = require('./ontologyQuery')
 const { definition: completionDefinition, scopeDefinition: scopeCompletionDefinition } = require('./completionQuery')
 const { MAINTENANCE_CONTRACT_STATUS_LABELS } = require('../services/productMaintenanceContractRules')
+const { operationFormLayout } = require('./formLayouts')
 const QUERY_TOOLS = [
   ['global_search', null],
   ['business_attachment_search', null],
@@ -1682,6 +1683,7 @@ function publicActionDefinition([name, title, operations]) {
         const definition = definitions[index]
         return {
           title: definition.title,
+          'x-sidm-form': operationFormLayout(entries[index][1], definition.inputSchema),
           properties: {
             operation: described({ const: operation }, `当前分支固定为 ${operation}`),
             ...Object.fromEntries(Object.entries(definition.inputSchema.properties).map(([field, schema]) => [

@@ -1,0 +1,517 @@
+{
+  "forms": {
+    "product": {
+      "sections": [
+        {
+          "title": "基本信息",
+          "fields": [
+            "name",
+            "owner_id",
+            "description"
+          ]
+        }
+      ]
+    },
+    "project": {
+      "sections": [
+        {
+          "title": "基本信息",
+          "fields": [
+            "name",
+            "product_id",
+            "requirement_id",
+            "owner_id",
+            "priority",
+            "start_date",
+            "expected_end_date",
+            "member_ids",
+            "description",
+            "attachments"
+          ]
+        },
+        {
+          "title": "原需求恢复状态",
+          "fields": [
+            "requirement_release"
+          ]
+        },
+        {
+          "title": "进展与风险",
+          "fields": [
+            "progress_text",
+            "risk_text"
+          ]
+        }
+      ]
+    },
+    "requirement": {
+      "sections": [
+        {
+          "title": "基本信息",
+          "fields": [
+            "title",
+            "description",
+            "requirement_type",
+            "product_id",
+            "priority",
+            "attachments"
+          ]
+        },
+        {
+          "title": "处理信息",
+          "fields": [
+            "owner_id",
+            "submitter_name",
+            "submitter_dept",
+            "submit_date",
+            "start_date",
+            "expected_end_date"
+          ]
+        }
+      ]
+    },
+    "task": {
+      "sections": [
+        {
+          "title": "基本信息",
+          "fields": [
+            "name",
+            "description",
+            "parent_id",
+            "source_type",
+            "project_id",
+            "requirement_id",
+            "task_type",
+            "priority",
+            "attachments"
+          ]
+        },
+        {
+          "title": "处理信息",
+          "fields": [
+            "owner_ids",
+            "start_date",
+            "expected_end_date"
+          ]
+        }
+      ]
+    },
+    "bug": {
+      "sections": [
+        {
+          "title": "基本信息",
+          "fields": [
+            "title",
+            "description",
+            "source_type",
+            "project_id",
+            "requirement_id",
+            "bug_type_id",
+            "severity",
+            "attachments"
+          ]
+        },
+        {
+          "title": "处理信息",
+          "fields": [
+            "assignee_id"
+          ]
+        }
+      ]
+    },
+    "work_order": {
+      "sections": [
+        {
+          "title": "基本信息",
+          "fields": [
+            "problem_desc",
+            "product_id",
+            "problem_type",
+            "urgency",
+            "follower_id",
+            "attachments"
+          ]
+        },
+        {
+          "title": "提出信息",
+          "fields": [
+            "submitter_name",
+            "submitter_dept",
+            "submit_time",
+            "expected_resolve_date"
+          ]
+        },
+        {
+          "title": "处理结果",
+          "fields": [
+            "resolve_date",
+            "result_desc"
+          ]
+        }
+      ]
+    },
+    "contract": {
+      "sections": [
+        {
+          "title": "合同信息",
+          "fields": [
+            "contract_code",
+            "contract_name",
+            "supplier_id",
+            "signed_date",
+            "contract_amount",
+            "remark",
+            "attachments"
+          ]
+        },
+        {
+          "title": "付款阶段",
+          "fields": [
+            "stages"
+          ]
+        }
+      ]
+    },
+    "maintenance_contract": {
+      "sections": [
+        {
+          "title": "合同信息",
+          "fields": [
+            "contract_code",
+            "contract_name",
+            "supplier_id",
+            "signed_date",
+            "service_start_date",
+            "service_end_date",
+            "contract_amount",
+            "remark",
+            "attachments",
+            "_reminder"
+          ]
+        }
+      ]
+    },
+    "stage": {
+      "sections": [
+        {
+          "title": "阶段信息",
+          "fields": [
+            "name",
+            "description"
+          ]
+        }
+      ]
+    },
+    "stage_item": {
+      "sections": [
+        {
+          "title": "关键事项",
+          "fields": [
+            "name",
+            "owner_id",
+            "collaborator_ids",
+            "original_due_date",
+            "requires_delivery_file",
+            "remark"
+          ]
+        }
+      ]
+    },
+    "stage_item_edit": {
+      "sections": [
+        {
+          "title": "关键事项",
+          "fields": [
+            "stage_id",
+            "name",
+            "owner_id",
+            "collaborator_ids",
+            "requires_delivery_file",
+            "remark"
+          ]
+        }
+      ]
+    },
+    "stage_items": {
+      "sections": [
+        {
+          "title": "关键事项",
+          "fields": [
+            "items"
+          ]
+        }
+      ]
+    },
+    "stage_item_adjust": {
+      "sections": [
+        {
+          "title": "计划调整",
+          "fields": [
+            "new_due_date",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "payment": {
+      "sections": [
+        {
+          "title": "付款信息",
+          "fields": [
+            "payment_amount",
+            "payment_month",
+            "handler_id",
+            "remark"
+          ]
+        }
+      ]
+    },
+    "follow_up": {
+      "sections": [
+        {
+          "title": "跟进记录",
+          "fields": [
+            "content"
+          ]
+        }
+      ]
+    },
+    "attachment": {
+      "sections": [
+        {
+          "title": "附件信息",
+          "fields": [
+            "file_name",
+            "file_url",
+            "mime_type"
+          ]
+        }
+      ]
+    },
+    "priority": {
+      "sections": [
+        {
+          "title": "优先级",
+          "fields": [
+            "priority"
+          ]
+        }
+      ]
+    },
+    "status": {
+      "sections": [
+        {
+          "title": "状态变更",
+          "fields": [
+            "status"
+          ]
+        }
+      ]
+    },
+    "project_status": {
+      "sections": [
+        {
+          "title": "状态变更",
+          "fields": [
+            "status",
+            "actual_end_date",
+            "suspend_date",
+            "suspend_reason",
+            "close_date",
+            "close_reason"
+          ]
+        }
+      ]
+    },
+    "requirement_status": {
+      "sections": [
+        {
+          "title": "状态变更",
+          "fields": [
+            "status",
+            "actual_end_date",
+            "completion_status",
+            "pause_date",
+            "pause_reason",
+            "close_date",
+            "close_reason"
+          ]
+        }
+      ]
+    },
+    "bug_status": {
+      "sections": [
+        {
+          "title": "状态变更",
+          "fields": [
+            "status",
+            "assignee_id",
+            "resolved_date",
+            "resolution_id",
+            "closed_date",
+            "activation_reason"
+          ]
+        }
+      ]
+    },
+    "work_order_status": {
+      "sections": [
+        {
+          "title": "状态变更",
+          "fields": [
+            "status",
+            "resolve_date",
+            "result_desc",
+            "suspend_date",
+            "suspend_reason",
+            "close_date",
+            "close_reason",
+            "activation_reason"
+          ]
+        }
+      ]
+    },
+    "stage_item_status": {
+      "sections": [
+        {
+          "title": "状态变更",
+          "fields": [
+            "status",
+            "actual_end_date",
+            "pause_reason"
+          ]
+        }
+      ]
+    },
+    "maintenance_termination": {
+      "sections": [
+        {
+          "title": "终止信息",
+          "fields": [
+            "termination_date",
+            "termination_reason"
+          ]
+        }
+      ]
+    },
+    "task_assign": {
+      "sections": [
+        {
+          "title": "指派信息",
+          "fields": [
+            "owner_ids"
+          ]
+        }
+      ]
+    },
+    "bug_assign": {
+      "sections": [
+        {
+          "title": "指派信息",
+          "fields": [
+            "assignee_id"
+          ]
+        }
+      ]
+    },
+    "work_order_assign": {
+      "sections": [
+        {
+          "title": "指派信息",
+          "fields": [
+            "follower_id"
+          ]
+        }
+      ]
+    },
+    "reorder": {
+      "sections": [
+        {
+          "title": "调整顺序",
+          "fields": [
+            "ids",
+            "moved_id"
+          ]
+        }
+      ]
+    },
+    "confirmation": {
+      "sections": []
+    },
+    "project_delete": {
+      "sections": [
+        {
+          "title": "原需求恢复状态",
+          "fields": [
+            "requirement_release"
+          ]
+        }
+      ]
+    }
+  },
+  "operations": {
+    "product_create": "product",
+    "product_update": "product",
+    "product_change_status": "status",
+    "product_delete": "confirmation",
+    "product_maintenance_contract_create": "maintenance_contract",
+    "product_maintenance_contract_update": "maintenance_contract",
+    "product_maintenance_contract_delete": "confirmation",
+    "product_maintenance_contract_terminate": "maintenance_termination",
+    "product_maintenance_contract_attachment_upload": "attachment",
+    "product_maintenance_contract_attachment_delete": "confirmation",
+    "project_create": "project",
+    "project_update": "project",
+    "project_change_priority": "priority",
+    "project_change_status": "project_status",
+    "project_delete": "project_delete",
+    "stage_create": "stage",
+    "stage_update": "stage",
+    "stage_reorder": "reorder",
+    "stage_delete": "confirmation",
+    "stage_item_create": "stage_item",
+    "stage_item_batch_create": "stage_items",
+    "stage_item_update": "stage_item_edit",
+    "stage_item_reorder": "reorder",
+    "stage_item_change_status": "stage_item_status",
+    "stage_item_adjust": "stage_item_adjust",
+    "stage_item_delete": "confirmation",
+    "contract_create": "contract",
+    "contract_update": "contract",
+    "contract_delete": "confirmation",
+    "payment_create": "payment",
+    "payment_update": "payment",
+    "payment_delete": "confirmation",
+    "requirement_create": "requirement",
+    "requirement_update": "requirement",
+    "requirement_change_priority": "priority",
+    "requirement_change_status": "requirement_status",
+    "requirement_delete": "confirmation",
+    "task_create": "task",
+    "task_create_subtask": "task",
+    "task_update": "task",
+    "task_assign": "task_assign",
+    "task_change_priority": "priority",
+    "task_change_status": "project_status",
+    "task_delete": "confirmation",
+    "bug_create": "bug",
+    "bug_update": "bug",
+    "bug_assign": "bug_assign",
+    "bug_change_status": "bug_status",
+    "bug_delete": "confirmation",
+    "work_order_create": "work_order",
+    "work_order_update": "work_order",
+    "work_order_assign": "work_order_assign",
+    "work_order_change_status": "work_order_status",
+    "work_order_delete": "confirmation",
+    "contract_attachment_upload": "attachment",
+    "contract_attachment_delete": "confirmation",
+    "stage_delivery_upload": "attachment",
+    "stage_delivery_delete": "confirmation",
+    "follow_up_record_create": "follow_up",
+    "follow_up_record_update": "follow_up",
+    "follow_up_record_delete": "confirmation",
+    "business_attachment_upload": "attachment",
+    "business_attachment_delete": "confirmation"
+  }
+}

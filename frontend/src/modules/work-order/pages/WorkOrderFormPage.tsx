@@ -1,3 +1,4 @@
+import { getSidmFormLayout } from '../../../shared/sidmFormLayouts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { App, Space } from 'antd';
 import type { RuleObject } from 'antd/es/form';
@@ -10,7 +11,6 @@ import {
   AdminProFormSelect,
   AdminProFormText,
   TemplateFormPage,
-  TemplateFormSection,
   usePageReturnNavigation
 } from '../../../components/admin';
 import { getUserOptions } from '../../../api/userApi';
@@ -141,93 +141,86 @@ export function WorkOrderFormPage({ mode }: { mode: 'create' | 'edit' | 'copy' }
         if (savedId) await attachmentRef.current?.commit(savedId);
         returnToSource();
       }}
-    >
-      <TemplateFormSection title="基本信息">
-        <div className="admin-template-form-page__grid">
-                <AdminProFormRichDescription
-                  className="admin-template-form-page__field is-full"
-                  name="problemDesc"
-                  label="问题描述"
-                  placeholder="请输入问题描述，可粘贴图片"
-                  onUploadImage={uploadRichTextImage}
-                  rules={[
-                    {
-                      validator: async (_rule: RuleObject, value?: string) => {
-                        if (isRichTextEmpty(value)) {
-                          throw new Error('请输入问题描述');
-                        }
-                      }
-                    }
-                  ]}
-                />
-                <AdminProFormSelect
-                  className="admin-template-form-page__field"
-                  name="productId"
-                  label="所属产品"
-                  options={productOptions}
-                  placeholder="请选择所属产品"
-                  rules={[{ required: true, message: '请选择所属产品' }]}
-                />
-                <AdminProFormSelect
-                  className="admin-template-form-page__field"
-                  name="problemType"
-                  label="问题类型"
-                  options={problemTypeOptions}
-                  placeholder="请选择问题类型"
-                  rules={[{ required: true, message: '请选择问题类型' }]}
-                />
-                <AdminProFormSelect
-                  className="admin-template-form-page__field"
-                  name="urgency"
-                  label="紧急程度"
-                  options={urgencyOptions}
-                  placeholder="请选择紧急程度"
-                  rules={[{ required: true, message: '请选择紧急程度' }]}
-                />
-                <AdminProFormSelect
-                  className="admin-template-form-page__field"
-                  name="followerId"
-                  label="跟进人"
-                  options={userOptions}
-                  placeholder="请选择跟进人"
-                  rules={[{ required: true, message: '请选择跟进人' }]}
-                />
-                <BusinessAttachmentField ref={attachmentRef} apiPath="/work-orders" businessId={mode === 'edit' ? params.id : undefined} />
-        </div>
-      </TemplateFormSection>
-
-      <TemplateFormSection title="提出信息">
-        <div className="admin-template-form-page__grid">
-                <AdminProFormText
-                  className="admin-template-form-page__field"
-                  name="submitterName"
-                  label="提出人"
-                  placeholder="请输入提出人"
-                  rules={[{ required: true, message: '请输入提出人' }]}
-                />
-                <AdminProFormText
-                  className="admin-template-form-page__field"
-                  name="submitterDept"
-                  label="提出组织"
-                  placeholder="请输入提出组织"
-                  rules={[{ required: true, message: '请输入提出组织' }]}
-                />
-                <AdminProFormDatePicker
-                  className="admin-template-form-page__field"
-                  name="submitTime"
-                  label="提出时间"
-                  placeholder="请选择提出时间"
-                  rules={[{ required: true, message: '请选择提出时间' }]}
-                />
-                <AdminProFormDatePicker
-                  className="admin-template-form-page__field"
-                  name="expectedResolveDate"
-                  label="预计完成时间"
-                  placeholder="请选择预计完成时间"
-                  rules={[{ required: true, message: '请选择预计完成时间' }]}
-                />
-        </div>
-      </TemplateFormSection>
-    </TemplateFormPage>
+      layout={getSidmFormLayout(mode === 'edit' ? 'work_order_update' : 'work_order_create')}
+      fields={{
+        problem_desc: <AdminProFormRichDescription
+          className="admin-template-form-page__field is-full"
+          name="problemDesc"
+          label="问题描述"
+          placeholder="请输入问题描述，可粘贴图片"
+          onUploadImage={uploadRichTextImage}
+          rules={[
+            {
+              validator: async (_rule: RuleObject, value?: string) => {
+                if (isRichTextEmpty(value)) {
+                  throw new Error('请输入问题描述');
+                }
+              }
+            }
+          ]}
+        />,
+        product_id: <AdminProFormSelect
+          className="admin-template-form-page__field"
+          name="productId"
+          label="所属产品"
+          options={productOptions}
+          placeholder="请选择所属产品"
+          rules={[{ required: true, message: '请选择所属产品' }]}
+        />,
+        problem_type: <AdminProFormSelect
+          className="admin-template-form-page__field"
+          name="problemType"
+          label="问题类型"
+          options={problemTypeOptions}
+          placeholder="请选择问题类型"
+          rules={[{ required: true, message: '请选择问题类型' }]}
+        />,
+        urgency: <AdminProFormSelect
+          className="admin-template-form-page__field"
+          name="urgency"
+          label="紧急程度"
+          options={urgencyOptions}
+          placeholder="请选择紧急程度"
+          rules={[{ required: true, message: '请选择紧急程度' }]}
+        />,
+        follower_id: <AdminProFormSelect
+          className="admin-template-form-page__field"
+          name="followerId"
+          label="跟进人"
+          options={userOptions}
+          placeholder="请选择跟进人"
+          rules={[{ required: true, message: '请选择跟进人' }]}
+        />,
+        attachments: <BusinessAttachmentField ref={attachmentRef} apiPath="/work-orders" businessId={mode === 'edit' ? params.id : undefined} />,
+        submitter_name: <AdminProFormText
+          className="admin-template-form-page__field"
+          name="submitterName"
+          label="提出人"
+          placeholder="请输入提出人"
+          rules={[{ required: true, message: '请输入提出人' }]}
+        />,
+        submitter_dept: <AdminProFormText
+          className="admin-template-form-page__field"
+          name="submitterDept"
+          label="提出组织"
+          placeholder="请输入提出组织"
+          rules={[{ required: true, message: '请输入提出组织' }]}
+        />,
+        submit_time: <AdminProFormDatePicker
+          className="admin-template-form-page__field"
+          name="submitTime"
+          label="提出时间"
+          placeholder="请选择提出时间"
+          rules={[{ required: true, message: '请选择提出时间' }]}
+        />,
+        expected_resolve_date: <AdminProFormDatePicker
+          className="admin-template-form-page__field"
+          name="expectedResolveDate"
+          label="预计完成时间"
+          placeholder="请选择预计完成时间"
+          rules={[{ required: true, message: '请选择预计完成时间' }]}
+        />
+      }}
+    />
   );
 }

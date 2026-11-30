@@ -1,8 +1,9 @@
+import { getSidmFormLayout } from '../../../shared/sidmFormLayouts';
 import { useEffect, useRef, useState } from 'react';
 import { App } from 'antd';
 import { ProForm } from '@ant-design/pro-components';
 import { useParams } from 'react-router-dom';
-import { AdminProFormRichDescription, AdminProFormSelect, AdminProFormText, TemplateFormPage, TemplateFormSection , usePageReturnNavigation } from '../../../components/admin';
+import { AdminProFormRichDescription, AdminProFormSelect, AdminProFormText, TemplateFormPage, usePageReturnNavigation } from '../../../components/admin';
 import { checkBugTitle, createBug, getBug, getBugProjectOptions, getBugRequirementOptions, updateBug } from '../../../api/bugApi';
 import { getUserOptions } from '../../../api/userApi';
 import { getArchiveOptionsByTypeName } from '../../../api/archiveApi';
@@ -56,16 +57,17 @@ export function BugFormPage({ mode }: { mode: Mode }) {
     onRetry={() => setRevision((value) => value + 1)} onCancel={returnToSource}
     fieldNameMap={{ source_type: 'sourceType', project_id: 'projectId', requirement_id: 'requirementId', bug_type_id: 'bugTypeId', assignee_id: 'assigneeId' }}
     onSubmit={async (values) => { let savedId=params.id;if (mode === 'edit' && params.id) await updateBug(params.id, values); else savedId=String((await createBug(values)).id);if(savedId)await attachmentRef.current?.commit(savedId);message.success(mode === 'edit' ? '保存成功' : '新增成功'); returnToSource(); }}
-  >
-    <TemplateFormSection title="基本信息"><div className="admin-template-form-page__grid">
-      <AdminProFormText name="title" label="Bug标题" rules={titleRules} fieldProps={{ maxLength: 200 }} formItemProps={{ className: 'admin-template-form-page__field is-full' }} />
-      <AdminProFormRichDescription name="description" label="Bug描述" className="admin-template-form-page__field is-full" onUploadImage={uploadRichTextImage} />
-      <AdminProFormSelect name="sourceType" label="关联类型" options={[{ label: '项目', value: 1 }, { label: '需求', value: 2 }]} rules={[{ required: true, message: '请选择关联类型' }]} />
-      {sourceType === 2 ? <AdminProFormSelect name="requirementId" label="关联需求" options={requirements} rules={[{ required: true, message: '请选择关联需求' }]} /> : <AdminProFormSelect name="projectId" label="关联项目" options={projects} rules={[{ required: true, message: '请选择关联项目' }]} />}
-      <AdminProFormSelect name="bugTypeId" label="Bug类型" options={bugTypes} rules={[{ required: true, message: '请选择Bug类型' }]} />
-      <AdminProFormSelect name="severity" label="严重程度" options={[{ label: '低', value: 1 }, { label: '中', value: 2 }, { label: '高', value: 3 }, { label: '致命', value: 4 }]} rules={[{ required: true, message: '请选择严重程度' }]} />
-      <BusinessAttachmentField ref={attachmentRef} apiPath="/bugs" businessId={mode==='edit'?params.id:undefined}/>
-    </div></TemplateFormSection>
-    <TemplateFormSection title="处理信息"><div className="admin-template-form-page__grid"><AdminProFormSelect name="assigneeId" label="指派给" options={users} rules={[{ required: true, message: '请选择指派人' }]} /></div></TemplateFormSection>
-  </TemplateFormPage>;
+    layout={getSidmFormLayout(mode === 'edit' ? 'bug_update' : 'bug_create')}
+    fields={{
+      title: <AdminProFormText name="title" label="Bug标题" rules={titleRules} fieldProps={{ maxLength: 200 }} formItemProps={{ className: 'admin-template-form-page__field is-full' }} />,
+      description: <AdminProFormRichDescription name="description" label="Bug描述" className="admin-template-form-page__field is-full" onUploadImage={uploadRichTextImage} />,
+      source_type: <AdminProFormSelect name="sourceType" label="关联类型" options={[{ label: '项目', value: 1 }, { label: '需求', value: 2 }]} rules={[{ required: true, message: '请选择关联类型' }]} />,
+      project_id: sourceType !== 2 ? <AdminProFormSelect name="projectId" label="关联项目" options={projects} rules={[{ required: true, message: '请选择关联项目' }]} /> : null,
+      requirement_id: sourceType === 2 ? <AdminProFormSelect name="requirementId" label="关联需求" options={requirements} rules={[{ required: true, message: '请选择关联需求' }]} /> : null,
+      bug_type_id: <AdminProFormSelect name="bugTypeId" label="Bug类型" options={bugTypes} rules={[{ required: true, message: '请选择Bug类型' }]} />,
+      severity: <AdminProFormSelect name="severity" label="严重程度" options={[{ label: '低', value: 1 }, { label: '中', value: 2 }, { label: '高', value: 3 }, { label: '致命', value: 4 }]} rules={[{ required: true, message: '请选择严重程度' }]} />,
+      attachments: <BusinessAttachmentField ref={attachmentRef} apiPath="/bugs" businessId={mode==='edit'?params.id:undefined}/>,
+      assignee_id: <AdminProFormSelect name="assigneeId" label="指派给" options={users} rules={[{ required: true, message: '请选择指派人' }]} />
+    }}
+  />;
 }

@@ -1,0 +1,91 @@
+const assert = require('node:assert/strict')
+const test = require('node:test')
+const { ToolSchema } = require('@modelcontextprotocol/sdk/types.js')
+const { getPublicToolDefinition, filterToolsForContext, publicToolCatalog } = require('../src/mcp/catalog')
+const { validateToolArguments } = require('../src/mcp/dispatcher')
+const { operationFormLayout } = require('../src/mcp/formLayouts')
+const { createMcpServer } = require('../src/mcp/createServer')
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js')
+const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js')
+
+test('产品 create/edit 随公开工具提供原生基本信息顺序，且元数据不会变成业务输入', () => {
+  const tool = getPublicToolDefinition('product_manage', 'action')
+  for (const operation of ['create', 'update']) {
+    const branch = tool.inputSchema.oneOf.find(item => item.properties.operation.const === operation)
+    assert.deepEqual(branch['x-sidm-form']?.sections, [
+      { title: '基本信息', fields: ['name', 'owner_id', 'description'] },
+    ])
+    assert.equal(branch.properties['x-sidm-form'], undefined)
+  }
+  const args = { operation: 'create', mode: 'preview', name: '产品', owner_id: 1, idempotency_key: 'form-layout-readonly' }
+  assert.doesNotThrow(() => validateToolArguments(tool, args))
+  assert.throws(() => validateToolArguments(tool, { ...args, 'x-sidm-form': {} }), error => error.code === 'MCP_ARGUMENT_INVALID')
+})
+
+test('按员工权限发现工具并经过 SDK 后仍保留 operation 的布局，不扩大业务权限', () => {
+  const tools = filterToolsForContext({ endpointType: 'action', allowedMenuPaths: new Set(['/products']) })
+  const product = ToolSchema.parse(tools.find(item => item.name === 'product_manage'))
+  const create = product.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
+  assert.deepEqual(create['x-sidm-form']?.sections[0], { title: '基本信息', fields: ['name', 'owner_id', 'description'] })
+  assert.equal(tools.some(item => item.name === 'task_manage'), false)
+  assert.equal(filterToolsForContext({ endpointType: 'action', allowedMenuPaths: new Set() }).length, 0)
+})
+
+test('子任务及运维合同只投影该操作支持字段，原生附件和禁用优先级不会变成新参数', () => {
+  const task = getPublicToolDefinition('task_manage', 'action')
+  const create = task.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
+  const subtask = task.inputSchema.oneOf.find(item => item.properties.operation.const === 'create_subtask')
+  assert.deepEqual(create['x-sidm-form'].sections, [
+    { title: '基本信息', fields: ['name', 'description', 'source_type', 'project_id', 'requirement_id', 'task_type'] },
+    { title: '处理信息', fields: ['owner_ids', 'start_date', 'expected_end_date'] },
+  ])
+  assert.deepEqual(subtask['x-sidm-form'].sections[0].fields, ['name', 'description', 'parent_id', 'task_type'])
+  const contract = getPublicToolDefinition('product_maintenance_contract_manage', 'action')
+  const createContract = contract.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
+  const editContract = contract.inputSchema.oneOf.find(item => item.properties.operation.const === 'update')
+  assert.equal(createContract['x-sidm-form'].sections[0].fields.at(-1), 'attachments')
+  assert.equal(editContract['x-sidm-form'].sections[0].fields.includes('attachments'), false)
+  assert.equal(createContract['x-sidm-form'].sections[0].fields.includes('_reminder'), false)
+})
+
+test('全部公开 Action 分支都有有效、去重的展示布局，保留现有工单补充字段和未知新增字段', () => {
+  let branches = 0
+  for (const tool of publicToolCatalog.filter(item => item._meta.endpointType === 'action')) {
+    for (const branch of tool.inputSchema.oneOf) {
+      branches++
+      assert.ok(Array.isArray(branch['x-sidm-form'].sections), `${tool.name} 缺布局`)
+      const fields = branch['x-sidm-form'].sections.flatMap(section => section.fields)
+      assert.equal(new Set(fields).size, fields.length)
+      for (const field of fields) {
+        assert.ok(Object.hasOwn(branch.properties, field), `${tool.name}.${field} 不属于该分支`)
+        assert.equal(['operation', 'mode', 'confirmation_id', 'idempotency_key'].includes(field), false)
+      }
+    }
+  }
+  assert.ok(branches > 0)
+  const workOrder = getPublicToolDefinition('work_order_manage', 'action').inputSchema.oneOf[0]
+  assert.deepEqual(workOrder['x-sidm-form'].sections.find(item => item.title === '处理结果').fields, ['resolve_date', 'result_desc'])
+  assert.deepEqual(operationFormLayout('product_create', { properties: { name: {}, owner_id: {}, description: {}, future_field: {} } }).sections.at(-1),
+    { title: '补充信息', fields: ['future_field'] })
+})
+
+test('真实 SDK tools/list 链路返回分支布局，且不会调用任何业务写入', async t => {
+  const context = { endpointType: 'action', allowedMenuPaths: new Set(['/products']), user: { id: 1 } }
+  const server = createMcpServer({ context, dispatch: async () => { throw new Error('发现工具不应执行操作') } })
+  const client = new Client({ name: 'form-layout-contract', version: '1.0.0' })
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  t.after(async () => { await client.close(); await server.close() })
+  await server.connect(serverTransport)
+  await client.connect(clientTransport)
+  const result = await client.listTools()
+  const create = result.tools.find(item => item.name === 'product_manage').inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
+  assert.deepEqual(create['x-sidm-form'].sections, [{ title: '基本信息', fields: ['name', 'owner_id', 'description'] }])
+  assert.equal(result.tools.some(item => item.name === 'task_manage'), false)
+})
+
+test('删除交付文件的 file_id 只标识操作目标，不进入可编辑分组', () => {
+  const tool = getPublicToolDefinition('stage_delivery_manage', 'action')
+  const remove = tool.inputSchema.oneOf.find(item => item.properties.operation.const === 'delete')
+  assert.deepEqual(remove['x-sidm-form'].sections, [])
+  assert.ok(remove.required.includes('file_id'))
+})

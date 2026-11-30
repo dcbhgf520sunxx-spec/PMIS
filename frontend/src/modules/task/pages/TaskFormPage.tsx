@@ -1,9 +1,10 @@
+import { getSidmFormLayout } from '../../../shared/sidmFormLayouts';
 import { taskSourceTypeOptions } from '../helpers';
 import { useEffect, useRef, useState } from 'react';
 import { App } from 'antd';
 import { ProForm } from '@ant-design/pro-components';
 import { useParams } from 'react-router-dom';
-import { AdminProFormDatePicker, AdminProFormRichDescription, AdminProFormSelect, AdminProFormText, TemplateFormPage, TemplateFormSection , usePageReturnNavigation } from '../../../components/admin';
+import { AdminProFormDatePicker, AdminProFormRichDescription, AdminProFormSelect, AdminProFormText, TemplateFormPage, usePageReturnNavigation } from '../../../components/admin';
 import { checkTaskName, createSubtask, createTask, getTask, getTaskProjectOptions, getTaskRequirementOptions, updateTask } from '../../../api/taskApi';
 import { getUserOptions } from '../../../api/userApi';
 import { getArchiveOptionsByTypeName } from '../../../api/archiveApi';
@@ -122,27 +123,20 @@ export function TaskFormPage({ mode }: { mode: Mode }) {
       message.success(mode === 'edit' ? '保存成功' : '新增成功');
       returnToSource();
     }}
-  >
-    <TemplateFormSection title="基本信息">
-      <div className="admin-template-form-page__grid">
-        <AdminProFormText name="name" label="任务名称" rules={nameRules} fieldProps={{ maxLength: 200 }} formItemProps={{ className: 'admin-template-form-page__field is-full' }} />
-        <AdminProFormRichDescription name="description" label="任务描述" className="admin-template-form-page__field is-full" onUploadImage={uploadRichTextImage} />
-        {subtaskMode || sourceTask?.parentTaskId ? <AdminProFormText name="parentTaskName" label="所属主任务" disabled={subtaskMode || Boolean(sourceTask?.parentTaskId)} /> : null}
-        <AdminProFormSelect name="sourceType" label="关联类型" options={taskSourceTypeOptions} rules={[{ required: true, message: '请选择关联类型' }]} fieldProps={{ disabled: associationLocked }} />
-        {sourceType === 2
-          ? <AdminProFormSelect name="requirementId" label="关联需求" options={requirements} rules={[{ required: true, message: '请选择关联需求' }]} fieldProps={{ disabled: associationLocked }} />
-          : sourceType !== 3 ? <AdminProFormSelect name="projectId" label="关联项目" options={projects} rules={[{ required: true, message: '请选择关联项目' }]} fieldProps={{ disabled: associationLocked }} /> : null}
-        <AdminProFormSelect name="taskType" label="任务类型" options={types} rules={[{ required: true, message: '请选择任务类型' }]} />
-        <AdminProFormSelect name="priority" label="优先级" options={[{ label: '低', value: 0 }, { label: '中', value: 1 }, { label: '高', value: 2 }]} disabled />
-        <BusinessAttachmentField ref={attachmentRef} apiPath="/tasks" businessId={mode === 'edit' ? params.id : undefined} />
-      </div>
-    </TemplateFormSection>
-    <TemplateFormSection title="处理信息">
-      <div className="admin-template-form-page__grid">
-        <AdminProFormSelect name="ownerIds" label="负责人" mode="multiple" options={users} rules={[{ required: true, message: '请选择负责人' }]} />
-        <AdminProFormDatePicker name="startTime" label="启动时间" />
-        <AdminProFormDatePicker name="expectedEndTime" label="预计完成时间" rules={[{ required: true, message: '请选择预计完成时间' }]} />
-      </div>
-    </TemplateFormSection>
-  </TemplateFormPage>;
+    layout={getSidmFormLayout(mode === 'edit' ? 'task_update' : subtaskMode || (mode === 'copy' && sourceTask?.parentTaskId) ? 'task_create_subtask' : 'task_create')}
+    fields={{
+      name: <AdminProFormText name="name" label="任务名称" rules={nameRules} fieldProps={{ maxLength: 200 }} formItemProps={{ className: 'admin-template-form-page__field is-full' }} />,
+      description: <AdminProFormRichDescription name="description" label="任务描述" className="admin-template-form-page__field is-full" onUploadImage={uploadRichTextImage} />,
+      parent_id: subtaskMode || sourceTask?.parentTaskId ? <AdminProFormText name="parentTaskName" label="所属主任务" disabled={subtaskMode || Boolean(sourceTask?.parentTaskId)} /> : null,
+      source_type: <AdminProFormSelect name="sourceType" label="关联类型" options={taskSourceTypeOptions} rules={[{ required: true, message: '请选择关联类型' }]} fieldProps={{ disabled: associationLocked }} />,
+      project_id: sourceType !== 2 && sourceType !== 3 ? <AdminProFormSelect name="projectId" label="关联项目" options={projects} rules={[{ required: true, message: '请选择关联项目' }]} fieldProps={{ disabled: associationLocked }} /> : null,
+      requirement_id: sourceType === 2 ? <AdminProFormSelect name="requirementId" label="关联需求" options={requirements} rules={[{ required: true, message: '请选择关联需求' }]} fieldProps={{ disabled: associationLocked }} /> : null,
+      task_type: <AdminProFormSelect name="taskType" label="任务类型" options={types} rules={[{ required: true, message: '请选择任务类型' }]} />,
+      priority: <AdminProFormSelect name="priority" label="优先级" options={[{ label: '低', value: 0 }, { label: '中', value: 1 }, { label: '高', value: 2 }]} disabled />,
+      attachments: <BusinessAttachmentField ref={attachmentRef} apiPath="/tasks" businessId={mode === 'edit' ? params.id : undefined} />,
+      owner_ids: <AdminProFormSelect name="ownerIds" label="负责人" mode="multiple" options={users} rules={[{ required: true, message: '请选择负责人' }]} />,
+      start_date: <AdminProFormDatePicker name="startTime" label="启动时间" />,
+      expected_end_date: <AdminProFormDatePicker name="expectedEndTime" label="预计完成时间" rules={[{ required: true, message: '请选择预计完成时间' }]} />
+    }}
+  />;
 }

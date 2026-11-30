@@ -257,6 +257,14 @@ test('组件审计允许统一表单样板只传可编辑明细业务字段', ()
   assert.equal(result.status, 0, result.stdout);
 });
 
+test('组件审计允许共享布局字段插槽中的可编辑明细，仍由统一表单样板承接', () => {
+  const result = runStrictAudit(
+    'export function ContractEditor() { return <TemplateFormPage layout={{sections:[]}} fields={{stages:<AdminProFormEditableList name="stages" fields={[]} creatorRecord={{}} />}} />; }',
+    'ContractEditor.tsx'
+  );
+  assert.equal(result.status, 0, result.stdout);
+});
+
 test('组件审计阻断业务页直接使用 antd Button', () => {
   const modulesDir = mkdtempSync(join(tmpdir(), 'component-audit-'));
   const pagePath = join(modulesDir, 'UserDetailPage.tsx');
