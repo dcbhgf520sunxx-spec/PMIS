@@ -1,9 +1,11 @@
 const { definition: ontologyDefinition, requiredMenus: ontologyMenus } = require('./ontologyQuery')
 const { definition: completionDefinition, scopeDefinition: scopeCompletionDefinition } = require('./completionQuery')
+const { MAINTENANCE_CONTRACT_STATUS_LABELS } = require('../services/productMaintenanceContractRules')
 const QUERY_TOOLS = [
   ['global_search', null],
   ['business_attachment_search', null],
   ['product_search', '/products'], ['product_get', '/products'], ['product_history', '/products'],
+  ['product_maintenance_contract_search', '/products'], ['product_maintenance_contract_get', '/products'],
   ['project_search', '/projects'], ['project_get', '/projects'], ['project_history', '/projects'],
   ['stage_plan_search', '/projects'], ['stage_plan_get', '/projects'], ['stage_plan_history', '/projects'],
   ['contract_search', '/projects'], ['contract_get', '/projects'], ['payment_search', '/projects'],
@@ -19,6 +21,9 @@ const QUERY_TOOLS = [
 
 const ACTION_TOOLS = [
   ['product_create', '/products'], ['product_update', '/products'], ['product_change_status', '/products'], ['product_delete', '/products'],
+  ['product_maintenance_contract_create', '/products'], ['product_maintenance_contract_update', '/products'],
+  ['product_maintenance_contract_delete', '/products'], ['product_maintenance_contract_terminate', '/products'],
+  ['product_maintenance_contract_attachment_upload', '/products'], ['product_maintenance_contract_attachment_delete', '/products'],
   ['project_create', '/projects'], ['project_update', '/projects'], ['project_change_priority', '/projects'], ['project_change_status', '/projects'], ['project_delete', '/projects'],
   ['stage_create', '/projects'], ['stage_update', '/projects'], ['stage_reorder', '/projects'], ['stage_delete', '/projects'],
   ['stage_item_create', '/projects'], ['stage_item_batch_create', '/projects'], ['stage_item_update', '/projects'],
@@ -107,6 +112,7 @@ const FIELD_DESCRIPTIONS = {
   stage_id: '项目阶段标识；先用 stage_plan_search 或 business_get(domain=stage_plan) 定位',
   item_id: '阶段关键事项标识；先用 stage_plan_search 或 business_get(domain=stage_plan) 定位',
   payment_id: '付款记录标识；先用 payment_search 定位',
+  contract_id: '产品运维合同标识；先用 product_maintenance_contract_search 或 business_get(domain=product_maintenance_contract) 定位',
   supplier_id: '供应商档案标识；先用 business_options(option_type=supplier) 定位',
   problem_type: '工单问题类型档案标识；先用 business_options(option_type=work_order_problem_type) 定位',
   task_type: '任务类型档案标识；先用 business_options(option_type=task_type) 定位',
@@ -133,6 +139,11 @@ const FIELD_DESCRIPTIONS = {
   original_due_date: '原计划完成日期，格式 YYYY-MM-DD',
   new_due_date: '调整后的完成日期，格式 YYYY-MM-DD',
   signed_date: '合同签订日期，格式 YYYY-MM-DD',
+  service_start_date: '运维合同服务开始日期，格式 YYYY-MM-DD；续签时必须晚于上一份合同实际结束日期',
+  service_end_date: '运维合同服务结束日期，格式 YYYY-MM-DD；不得早于服务开始日期',
+  termination_date: '合同终止日期，格式 YYYY-MM-DD；必须在服务开始与结束日期之间',
+  termination_reason: '合同终止原因，必填且最多500字',
+  attachments: '新增运维合同的附件列表，1至10项；每项提供文件名称、受信任URL及可选MIME类型',
   submit_date: '提出日期，格式 YYYY-MM-DD',
   submit_time: '提出时间，格式 YYYY-MM-DD 或 ISO 8601 日期时间',
   payment_month: '付款月份，格式 YYYY-MM，不能晚于当前月份',
@@ -234,6 +245,7 @@ const querySchemas = {
     page_size: withDescription('page_size', { type: 'integer', minimum: 1, maximum: 100 }),
   },
   product_search: fields(['name', 'owner_ids', 'status', 'creator_id', 'created_at_from', 'created_at_to', 'sort_field', 'sort_order', 'page', 'page_size']),
+  product_maintenance_contract_search: fields(['keyword', 'product_id', 'supplier_id', 'status', 'signed_date_from', 'signed_date_to', 'service_start_date_from', 'service_start_date_to', 'service_end_date_from', 'service_end_date_to', 'sort_field', 'sort_order', 'page', 'page_size']),
   project_search: fields(['name', 'product_id', 'requirement_id', 'owner_id', 'member_ids', 'priority', 'status', 'is_overdue', 'expected_end_date_from', 'expected_end_date_to', 'creator_id', 'created_at_from', 'created_at_to', 'view', 'sort_field', 'sort_order', 'page', 'page_size']),
   stage_plan_search: fields(['keyword', 'project_id', 'owner_id', 'status', 'is_overdue', 'view', 'sort_field', 'sort_order', 'page', 'page_size']),
   contract_search: fields(['keyword', 'project_id', 'supplier_id', 'signed_date_from', 'signed_date_to', 'sort_field', 'sort_order', 'page', 'page_size']),
@@ -321,7 +333,7 @@ const ANALYSIS_BRANCHES = {
 }
 
 const getByIdTools = new Set([
-  'product_get', 'product_history', 'project_get', 'project_history',
+  'product_get', 'product_history', 'product_maintenance_contract_get', 'project_get', 'project_history',
   'requirement_get', 'requirement_history', 'task_get', 'task_history',
   'bug_get', 'bug_history', 'work_order_get', 'work_order_history',
 ])
@@ -373,6 +385,12 @@ const actionFields = {
   contract_create: ['project_id', 'contract_code', 'contract_name', 'supplier_id', 'signed_date', 'contract_amount', 'remark', 'stages'],
   contract_update: ['project_id', 'contract_code', 'contract_name', 'supplier_id', 'signed_date', 'contract_amount', 'remark', 'stages'],
   contract_delete: ['project_id'],
+  product_maintenance_contract_create: ['product_id', 'contract_code', 'contract_name', 'supplier_id', 'signed_date', 'service_start_date', 'service_end_date', 'contract_amount', 'remark', 'attachments'],
+  product_maintenance_contract_update: ['product_id', 'contract_id', 'contract_code', 'contract_name', 'supplier_id', 'signed_date', 'service_start_date', 'service_end_date', 'contract_amount', 'remark'],
+  product_maintenance_contract_delete: ['product_id', 'contract_id'],
+  product_maintenance_contract_terminate: ['product_id', 'contract_id', 'termination_date', 'termination_reason'],
+  product_maintenance_contract_attachment_upload: ['product_id', 'contract_id', 'file_name', 'mime_type', 'file_url'],
+  product_maintenance_contract_attachment_delete: ['product_id', 'contract_id', 'attachment_id'],
   payment_create: ['project_id', 'stage_id', 'payment_amount', 'payment_month', 'handler_id', 'remark'],
   payment_update: ['project_id', 'payment_id', 'payment_amount', 'payment_month', 'handler_id', 'remark'],
   payment_delete: ['project_id', 'payment_id'],
@@ -421,6 +439,12 @@ const actionRequired = {
   contract_create: ['project_id', 'contract_code', 'contract_name', 'supplier_id', 'signed_date', 'contract_amount', 'stages', 'idempotency_key'],
   contract_update: ['project_id'],
   contract_delete: ['project_id'],
+  product_maintenance_contract_create: ['product_id', 'contract_code', 'contract_name', 'supplier_id', 'signed_date', 'service_start_date', 'service_end_date', 'contract_amount', 'attachments', 'idempotency_key'],
+  product_maintenance_contract_update: ['product_id', 'contract_id'],
+  product_maintenance_contract_delete: ['product_id', 'contract_id'],
+  product_maintenance_contract_terminate: ['product_id', 'contract_id', 'termination_date', 'termination_reason'],
+  product_maintenance_contract_attachment_upload: ['product_id', 'contract_id', 'file_name', 'file_url', 'idempotency_key'],
+  product_maintenance_contract_attachment_delete: ['product_id', 'contract_id', 'attachment_id'],
   payment_create: ['project_id', 'stage_id', 'payment_amount', 'payment_month', 'handler_id', 'idempotency_key'],
   payment_update: ['project_id', 'payment_id'],
   payment_delete: ['project_id', 'payment_id'],
@@ -546,6 +570,10 @@ function queryFieldSchema(toolName, field, fallback) {
   }
   if (field === 'sort_order') return described({ type: 'string', enum: ['asc', 'desc'] }, '排序方向：asc=升序，desc=降序')
   if (field === 'status') {
+    if (toolName === 'product_maintenance_contract_search') {
+      const states = Object.keys(MAINTENANCE_CONTRACT_STATUS_LABELS).filter(state => state !== 'unknown')
+      return described({ type: 'string', enum: states }, `派生状态：${states.map(state => `${state}=${MAINTENANCE_CONTRACT_STATUS_LABELS[state]}`).join('，')}；不能通过Action直接赋值`)
+    }
     if (toolName === 'business_analyze') return described({ type: 'integer' }, '业务状态；可选值由业务领域分支决定')
     if (toolName.startsWith('task_')) return enumField(ENUMS.taskStatus, '任务状态')
     if (toolName.startsWith('bug_')) return enumField(ENUMS.bugStatus, 'BUG状态')
@@ -634,18 +662,28 @@ function actionInputSchema(name) {
   }
   properties.stages?.items?.properties && (properties.stages.items.properties.stage_name.maxLength = 100)
   if ('file_url' in properties) properties.file_url = described({ type: 'string', format: 'uri', maxLength: 2000 }, FIELD_DESCRIPTIONS.file_url)
+  if ('attachments' in properties) properties.attachments = {
+    type: 'array', minItems: 1, maxItems: 10, description: FIELD_DESCRIPTIONS.attachments,
+    items: {
+      type: 'object', properties: {
+        file_name: described({ type: 'string', minLength: 1, maxLength: 255 }, '文件名称；不得包含路径'),
+        file_url: described({ type: 'string', format: 'uri', minLength: 1, maxLength: 2000 }, FIELD_DESCRIPTIONS.file_url),
+        mime_type: described({ type: 'string', minLength: 1, maxLength: 150 }, '可选MIME类型；须与实际文件一致'),
+      }, required: ['file_name', 'file_url'], additionalProperties: false,
+    },
+  }
   for (const key of [
     'name', 'description', 'title', 'start_date', 'expected_end_date', 'actual_end_date', 'suspend_date', 'suspend_reason',
     'progress_text', 'risk_text', 'submitter_name', 'submitter_dept', 'submit_date', 'pause_date',
     'close_reason', 'completion_status', 'problem_desc', 'result_desc', 'expected_resolve_date', 'resolve_date', 'close_date',
     'resolved_date', 'closed_date',
     'activation_reason', 'submit_time', 'original_due_date', 'remark', 'pause_reason', 'new_due_date', 'reason',
-    'contract_code', 'contract_name', 'supplier_name', 'signed_date', 'payment_month', 'file_name', 'mime_type', 'file_url',
+    'contract_code', 'contract_name', 'supplier_name', 'signed_date', 'service_start_date', 'service_end_date', 'termination_date', 'termination_reason', 'payment_month', 'file_name', 'mime_type', 'file_url',
   ]) {
     if (key in properties) {
       const dateLike = ['start_date', 'expected_end_date', 'actual_end_date', 'suspend_date', 'submit_date', 'pause_date',
         'expected_resolve_date', 'resolve_date', 'close_date', 'resolved_date', 'closed_date', 'original_due_date',
-        'new_due_date', 'signed_date'].includes(key)
+        'new_due_date', 'signed_date', 'service_start_date', 'service_end_date', 'termination_date'].includes(key)
       const monthLike = key === 'payment_month'
       properties[key] = withDescription(key, dateLike
         ? { type: ['string', 'null'], format: 'date' }
@@ -671,6 +709,7 @@ function actionInputSchema(name) {
     supplier_name: 100,
     file_name: 255,
     mime_type: 150,
+    termination_reason: 500,
   }
   if (properties.name) {
     properties.name.maxLength = name.startsWith('product_') || name.startsWith('stage_') && !name.startsWith('stage_item_')
@@ -679,6 +718,9 @@ function actionInputSchema(name) {
   }
   for (const [field, maxLength] of Object.entries(textLimits)) {
     if (properties[field]) properties[field].maxLength = maxLength
+  }
+  if (name === 'product_maintenance_contract_attachment_upload') {
+    properties.file_url = described({ type: 'string', format: 'uri', maxLength: 2000 }, FIELD_DESCRIPTIONS.file_url)
   }
   if (properties.submit_time) {
     properties.submit_time = described({
@@ -700,7 +742,7 @@ function actionInputSchema(name) {
     type: 'string', enum: ['requirement', 'project', 'task', 'bug', 'work_order'],
   }, '业务类型：requirement=需求，project=项目，task=任务，bug=BUG，work_order=运维工单')
   if ('business_id' in properties) properties.business_id = withDescription('business_id', idField)
-  for (const key of ['id', 'parent_id', 'project_id', 'requirement_id', 'stage_id', 'item_id', 'payment_id', 'attachment_id', 'file_id', 'owner_id', 'product_id', 'supplier_id', 'handler_id', 'assignee_id', 'follower_id', 'problem_type', 'task_type', 'bug_type_id', 'resolution_id', 'moved_id', 'target_id', 'follow_up_id']) {
+  for (const key of ['id', 'parent_id', 'project_id', 'contract_id', 'requirement_id', 'stage_id', 'item_id', 'payment_id', 'attachment_id', 'file_id', 'owner_id', 'product_id', 'supplier_id', 'handler_id', 'assignee_id', 'follower_id', 'problem_type', 'task_type', 'bug_type_id', 'resolution_id', 'moved_id', 'target_id', 'follow_up_id']) {
     if (key in properties) properties[key] = withDescription(key, idField)
   }
   if (name === 'payment_create' && properties.stage_id) {
@@ -817,6 +859,12 @@ function actionTitle(name) {
     contract_create: '新增项目合同',
     contract_update: '编辑项目合同',
     contract_delete: '删除项目合同',
+    product_maintenance_contract_create: '新增或续签产品运维合同',
+    product_maintenance_contract_update: '编辑产品运维合同',
+    product_maintenance_contract_delete: '删除产品运维合同',
+    product_maintenance_contract_terminate: '终止产品运维合同',
+    product_maintenance_contract_attachment_upload: '上传产品运维合同附件',
+    product_maintenance_contract_attachment_delete: '删除产品运维合同附件',
     payment_create: '登记付款',
     payment_update: '更正付款',
     payment_delete: '删除付款',
@@ -837,6 +885,8 @@ const queryDescriptions = {
   global_search: '全局搜索当前员工有权限的全部PMIS业务模块；可不传任何参数，默认返回各模块前20条有效数据',
   business_attachment_search: '查询当前员工有权限的全部有效业务附件；返回文件名称、业务归属、MCP资源地址和短时下载URL。用户要求获取文件时必须优先调用本工具，不要只返回详情中的文件数量；不得把文件原文或Base64放入模型上下文。',
   product_get: '查询产品详情；用户要求获取产品运维合同附件时，使用 business_attachment_search 定位并返回短时下载URL',
+  product_maintenance_contract_search: '全局搜索产品运维合同；可不传任何参数，按产品、关键词、供应商、派生状态和签订/服务日期范围筛选；只需产品查询权限。合同变更历史归所属产品，使用 business_history(domain=product,target_id=产品ID)',
+  product_maintenance_contract_get: '按合同ID读取产品运维合同及安全附件元数据、资源地址和短时下载URL；状态由服务日期、续签和终止事实派生；allowed_operations只列当前产品负责人可执行操作，历史使用 business_history(domain=product,target_id=产品ID)',
   stage_plan_get: '查询指定项目的阶段主计划；用户要求获取关键事项交付文件时，使用 business_attachment_search，不要只返回文件数量',
   contract_get: '查询指定项目的合同和付款信息；用户要求获取合同附件时，使用 business_attachment_search 定位并返回短时下载URL',
   stage_plan_search: '全局搜索所有项目的阶段主计划事项；可不传任何参数',
@@ -854,6 +904,8 @@ const queryTitles = {
   business_analyze: '统计业务数据',
   business_period_analysis: '任意周期业务统计分析',
   follow_up_record_list: '查询跟进记录',
+  product_maintenance_contract_search: '查询产品运维合同',
+  product_maintenance_contract_get: '读取产品运维合同详情',
 }
 
 const outputField = (description, type = ['string', 'number', 'integer', 'boolean', 'null']) => ({
@@ -943,6 +995,20 @@ const SEARCH_OUTPUT_FIELDS = {
     id: outputField('合同标识'), project_id: outputField('项目标识'), project_name: outputField('项目名称'), contract_code: outputField('合同编码'),
     contract_name: outputField('合同名称'), signed_date: outputField('签订日期，YYYY-MM-DD'),
     contract_amount: outputField('合同金额，单位：元'), supplier_id: outputField('供应商标识'), supplier_name: outputField('供应商名称'),
+  },
+  product_maintenance_contract_search: {
+    id: outputField('产品运维合同标识'), product_id: outputField('所属产品标识'), product_name: outputField('所属产品名称'),
+    product_owner_id: outputField('产品负责人标识'), contract_code: outputField('合同编号；不可修改'), contract_name: outputField('合同名称'),
+    supplier_id: outputField('供应商标识'), supplier_name: outputField('供应商名称'),
+    signed_date: outputField('合同签订日期，YYYY-MM-DD'), service_start_date: outputField('服务开始日期，YYYY-MM-DD'),
+    service_end_date: outputField('服务结束日期，YYYY-MM-DD'), contract_amount: outputField('合同金额，单位：元'), remark: outputField('备注'),
+    previous_contract_id: outputField('上一份合同标识'), previous_contract_name: outputField('上一份合同名称'),
+    has_successor: { type: 'boolean', description: '是否已有有效续签合同' },
+    termination_date: outputField('合同终止日期，YYYY-MM-DD'), termination_reason: outputField('合同终止原因'),
+    status: { type: 'string', enum: Object.keys(MAINTENANCE_CONTRACT_STATUS_LABELS), description: '按原生合同规则派生的状态' },
+    status_label: { type: 'string', description: '合同派生状态中文名称' },
+    attachment_count: { type: 'integer', minimum: 0, description: '当前有效附件数量' },
+    allowed_operations: { type: 'array', items: { type: 'string', enum: ['update', 'delete', 'terminate', 'renew', 'attachment_upload', 'attachment_delete'] }, description: '当前员工基于产品负责人、合同续签/终止及附件数量可执行操作；执行时仍复核' },
   },
   payment_search: {
     id: outputField('付款记录标识'), project_id: outputField('项目标识'), project_name: outputField('项目名称'),
@@ -1147,6 +1213,19 @@ function periodAnalysisOutputSchema() {
 
 function queryOutputSchema(name) {
   if (name.endsWith('_search') && name !== 'global_search') return searchOutputSchema(name)
+  if (name === 'product_maintenance_contract_get') return {
+    type: 'object', description: '产品运维合同详情；变更历史归所属产品，附件仅返回元数据及短时地址',
+    properties: {
+      ...SEARCH_OUTPUT_FIELDS.product_maintenance_contract_search,
+      attachments: { type: 'array', items: { type: 'object', properties: {
+        id: outputField('附件标识'), contract_id: outputField('所属合同标识'), original_name: outputField('原始文件名称'),
+        mime_type: outputField('MIME类型'), file_size: outputField('文件大小，字节'), sort_order: outputField('排序号'),
+        created_at: outputField('上传时间'), creator_name: outputField('上传人姓名'),
+        resource_uri: outputField('MCP资源地址'), download_url: outputField('绑定当前员工的短时下载URL'),
+        delivery_mode: { const: 'temporary_url', description: '文件交付方式；不内联文件正文' },
+      }, additionalProperties: false }, description: '有效合同附件' },
+    }, additionalProperties: true,
+  }
   if (name === 'global_search') {
     return {
       type: 'object',
@@ -1242,12 +1321,17 @@ function queryOutputSchema(name) {
       required: ['data'], additionalProperties: false,
     }
   }
+  const maintenanceDetails = name === 'business_get' ? queryOutputSchema('product_maintenance_contract_get').properties : null
   return {
     type: 'object',
     description: '业务详情或历史结果；固定业务代码同时返回中文标签',
     properties: {
       id: { type: ['integer', 'string'], description: '业务记录标识' },
       data: { description: '数组结果在结构化响应中的包装字段' },
+      ...(maintenanceDetails ? {
+        allowed_operations: maintenanceDetails.allowed_operations,
+        attachments: { ...maintenanceDetails.attachments, items: { ...maintenanceDetails.attachments.items, additionalProperties: true } },
+      } : {}),
       allowed_statuses: {
         type: 'array',
         description: '基于当前状态允许执行的下一状态',
@@ -1318,6 +1402,17 @@ function actionOutputSchema() {
       changes: { type: 'object', additionalProperties: true, description: '本次实际提交的业务变更' },
       businessResult: {
         description: '操作完成后的业务附带结果；其中的布尔字段不代表本次操作成功或失败',
+      },
+      verification: {
+        type: 'object', description: '执行后从真实业务记录回查的校验凭据；只在支持回查的操作返回',
+        properties: {
+          verified: { type: 'boolean', description: '执行结果是否通过真实回查' },
+          type: { type: 'string', description: '回查的业务对象类型' },
+          productId: { type: 'integer', minimum: 1, description: '所属产品标识；运维合同回查返回' },
+          contractId: { type: 'integer', minimum: 1, description: '运维合同标识' },
+          active: { type: 'boolean', description: '回查目标是否有效；删除成功为false' },
+          attachmentCount: { type: 'integer', minimum: 0, description: '运维合同当前有效附件数量' },
+        }, required: ['verified', 'type'], additionalProperties: true,
       },
       preview: {
         type: 'object',
@@ -1395,7 +1490,7 @@ function baseDefinition([name, menuPath], endpointType) {
     outputSchema: withToolErrorSchema(endpointType === 'query' ? queryOutputSchema(name) : actionOutputSchema()),
     annotations: endpointType === 'query'
       ? { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
-      : { readOnlyHint: false, destructiveHint: name.endsWith('_delete'), idempotentHint: false },
+      : { readOnlyHint: false, destructiveHint: name.endsWith('_delete') || name.endsWith('_terminate'), idempotentHint: false },
     _meta: {
       endpointType,
       menuPath,
@@ -1419,6 +1514,7 @@ const PUBLIC_QUERY_NAMES = [
   'global_search',
   'business_attachment_search',
   'product_search',
+  'product_maintenance_contract_search',
   'project_search',
   'stage_plan_search',
   'contract_search',
@@ -1436,6 +1532,13 @@ const PUBLIC_ACTION_GROUPS = [
     create: 'product_create', update: 'product_update', delete: 'product_delete',
   }],
   ['product_status', '产品状态变更', { change_status: 'product_change_status' }],
+  ['product_maintenance_contract_manage', '产品运维合同新增、续签、编辑或删除', {
+    create: 'product_maintenance_contract_create', update: 'product_maintenance_contract_update', delete: 'product_maintenance_contract_delete',
+  }],
+  ['product_maintenance_contract_flow', '产品运维合同终止', { terminate: 'product_maintenance_contract_terminate' }],
+  ['product_maintenance_contract_attachment_manage', '产品运维合同附件上传或删除', {
+    upload: 'product_maintenance_contract_attachment_upload', delete: 'product_maintenance_contract_attachment_delete',
+  }],
   ['project_manage', '项目新增、编辑或删除', {
     create: 'project_create', update: 'project_update', delete: 'project_delete',
   }],
@@ -1512,7 +1615,7 @@ function genericQueryDefinition(name, title, domains, description) {
           type: ['integer', 'string'],
           minimum: 1,
           pattern: '^[1-9]\\d*$',
-        }, '正整数目标记录标识；阶段主计划和合同传项目标识'),
+        }, '正整数目标记录标识；stage_plan和contract传项目ID，product_maintenance_contract传运维合同ID，其余传对应记录ID'),
       },
       required: ['domain', 'target_id'],
       additionalProperties: false,
@@ -1527,6 +1630,8 @@ function publicActionDefinition([name, title, operations]) {
   const entries = Object.entries(operations)
   const creatorMaintenance = ['product_manage', 'project_manage', 'requirement_manage', 'task_manage', 'bug_manage', 'work_order_manage'].includes(name)
     ? '普通 update/delete 允许当前负责人或该单据创建人操作，仍需菜单和按钮权限；创建人不能借普通编辑变更负责人、指派人或跟进人，也不因此获得状态、优先级、附件或子项操作权限。' : ''
+  const maintenanceContractRules = name.startsWith('product_maintenance_contract_')
+    ? '仅所属产品负责人可操作；合同创建人不额外获得权限。create用于新增或接续最新合同且必须提供1至10个attachments；update仅提交实际修改字段，合同编号只能省略或提交原值。已有续签的历史合同不可终止或删除；终止只使用terminate，不任意设置派生状态。' : ''
   const definitions = entries.map(([, command]) => commandDefinition(command, 'action'))
   const requiredByField = new Map()
   for (const [operation, command] of entries) {
@@ -1568,7 +1673,7 @@ function publicActionDefinition([name, title, operations]) {
   return {
     name,
     title,
-    description: `${title}。通过 operation 选择具体操作。${operationSummary}。${creatorMaintenance}仅补齐必填或影响本次操作的歧义信息，不因非必填字段反复询问。所有操作必须先 preview，用户确认后再使用完全相同的业务参数和 confirmation_id 执行 execute。状态变更前必须先查询详情，只能从 allowed_statuses 中选择目标状态。`,
+    description: `${title}。通过 operation 选择具体操作。${operationSummary}。${creatorMaintenance}${maintenanceContractRules}仅补齐必填或影响本次操作的歧义信息，不因非必填字段反复询问。所有操作必须先 preview，用户确认后再使用完全相同的业务参数和 confirmation_id 执行 execute。${maintenanceContractRules ? '操作前先读取详情中的allowed_operations。' : '状态变更前必须先查询详情，只能从 allowed_statuses 中选择目标状态。'}`,
     inputSchema: {
       type: 'object',
       properties,
@@ -1593,7 +1698,7 @@ function publicActionDefinition([name, title, operations]) {
     outputSchema: withToolErrorSchema(actionOutputSchema()),
     annotations: {
       readOnlyHint: false,
-      destructiveHint: entries.some(([operation]) => operation === 'delete'),
+      destructiveHint: entries.some(([operation]) => ['delete', 'terminate'].includes(operation)),
       idempotentHint: false,
     },
     _meta: {
@@ -1612,8 +1717,8 @@ const publicToolCatalog = [
   genericQueryDefinition(
     'business_get',
     '读取业务详情',
-    ['product', 'project', 'stage_plan', 'contract', 'requirement', 'task', 'bug', 'work_order'],
-    '按业务领域和目标标识读取当前详情；应先使用对应搜索工具定位目标'
+    ['product', 'product_maintenance_contract', 'project', 'stage_plan', 'contract', 'requirement', 'task', 'bug', 'work_order'],
+    '按业务领域和目标标识读取当前详情；应先使用对应搜索工具定位目标。product_maintenance_contract传运维合同ID，合同历史通过所属产品的business_history读取'
   ),
   genericQueryDefinition(
     'business_history',
@@ -1629,6 +1734,7 @@ const publicToolCatalog = [
 
 const DOMAIN_MENU_PATHS = {
   product: '/products',
+  product_maintenance_contract: '/products',
   project: '/projects',
   stage_plan: '/projects',
   contract: '/projects',
@@ -1644,7 +1750,7 @@ const OPTION_MENU_PATHS = {
   bug_type: '/bugs',
   bug_resolution: '/bugs',
   work_order_problem_type: '/work-orders',
-  supplier: '/projects',
+  supplier: ['/projects', '/products'],
 }
 
 function scopeGenericQueryDomains(tool, allowedMenuPaths) {
@@ -1702,7 +1808,8 @@ function scopeBusinessOptions(tool, allowedMenuPaths) {
         ...tool.inputSchema.properties,
         option_type: {
           ...optionType,
-          enum: optionType.enum.filter((item) => !OPTION_MENU_PATHS[item] || allowedMenuPaths.has(OPTION_MENU_PATHS[item])),
+          enum: optionType.enum.filter((item) => !OPTION_MENU_PATHS[item]
+            || [OPTION_MENU_PATHS[item]].flat().some(path => allowedMenuPaths.has(path))),
         },
       },
     },

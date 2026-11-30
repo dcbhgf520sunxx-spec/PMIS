@@ -1,5 +1,8 @@
 const { calendarDaysBetween } = require('../utils/date')
 const BEFORE_EXPIRY_DAYS = new Set([30, 15, 7, 3, 2, 1])
+const MAINTENANCE_CONTRACT_STATUS_LABELS = {
+  pending: '待生效', active: '生效中', expired: '已到期', renewed: '已续签', terminated: '已终止', unknown: '未知状态',
+}
 
 function formatContractAmount(value) {
   const text = String(value ?? '').trim()
@@ -126,6 +129,7 @@ function resolveReminderOccurrence(contract, todayText) {
 }
 
 module.exports = {
+  MAINTENANCE_CONTRACT_STATUS_LABELS,
   buildMaintenanceContractHistoryChanges,
   buildMaintenanceContractTerminationHistoryChanges,
   deriveContractStatus,

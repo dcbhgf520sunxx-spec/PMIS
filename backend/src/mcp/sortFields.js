@@ -7,6 +7,7 @@ const SORT_FIELDS = {
   work_order_search: ['problem_desc', 'product_id', 'problem_type', 'urgency', 'status', 'is_overdue', 'follower_name', 'follower_id', 'submitter_name', 'submitter_dept', 'submit_time', 'expected_resolve_date', 'creator_name', 'created_at'],
   stage_plan_search: ['project_name', 'stage_name', 'item_name', 'status', 'current_due_date', 'created_at'],
   contract_search: ['project_name', 'contract_code', 'contract_name', 'signed_date', 'contract_amount', 'created_at'],
+  product_maintenance_contract_search: ['product_name', 'contract_code', 'contract_name', 'supplier_name', 'signed_date', 'service_start_date', 'service_end_date', 'contract_amount', 'status', 'created_at'],
   payment_search: ['project_name', 'stage_name', 'payment_month', 'payment_amount', 'handler_name', 'created_at'],
 }
 

@@ -3,6 +3,7 @@ const product = require('../controllers/productController')
 const project = require('../controllers/projectController')
 const stage = require('../controllers/projectStagePlanController')
 const contract = require('../controllers/projectContractController')
+const maintenanceContract = require('./productMaintenanceContractActions')
 const requirement = require('../controllers/requirementController')
 const task = require('../controllers/taskController')
 const bug = require('../controllers/bugController')
@@ -28,7 +29,7 @@ const { invokeController } = require('./controllerAdapter')
 const { unwrapEnvelope } = require('./queryTools')
 const { getCommandDefinition } = require('./catalog')
 
-const highRiskPattern = /(delete|change_status|change_priority|reorder|adjust|payment|assign|upload|batch)/
+const highRiskPattern = /(delete|terminate|change_status|change_priority|reorder|adjust|payment|assign|upload|batch)/
 const ACTUAL_DATE_FIELDS = {
   actual_end_date: '实际完成时间',
   resolved_date: '修复时间',
@@ -88,6 +89,8 @@ const TARGET_LABELS = {
   stage_order: '阶段顺序',
   stage_item_order: '关键事项顺序',
   contract: '项目合同',
+  product_maintenance_contract: '产品运维合同',
+  product_maintenance_contract_attachment: '产品运维合同附件',
   payment: '付款记录',
   contract_attachment: '合同附件',
   stage_delivery: '交付文件',
@@ -181,6 +184,7 @@ async function previewUserNames(database, values) {
 
 function targetDisplayName(field, value, target) {
   if (!target) return undefined
+  if (field === 'contract_id' && maintenanceContract.handles(target.type + '_')) return target.contract?.name || target.name
   if (field === 'attachment_id' && target.attachment?.name) return target.attachment.name
   const ordered = target.proposed?.order || target.current?.order || (Array.isArray(target.current) ? target.current : [])
   if (field === 'ids') return value.map((idValue) => ordered.find((item) => Number(item.id) === Number(idValue))?.name || idValue)
@@ -195,6 +199,7 @@ function targetDisplayName(field, value, target) {
 
 async function resolvePreviewField(name, field, value, database, target) {
   if (value === undefined || value === null) return value
+  if (field === 'attachments' && maintenanceContract.handles(name)) return value.map(item => ({ file_name: item.file_name, ...(item.mime_type ? { mime_type: item.mime_type } : {}) }))
   if (field === 'status') return statusPreviewLabels(name)?.[String(value)] || value
   if (PREVIEW_ENUM_LABELS[field]) return PREVIEW_ENUM_LABELS[field][String(value)] || value
   if (PREVIEW_USER_FIELDS.has(field)) return (await previewUserNames(database, [value]))[0]
@@ -264,6 +269,7 @@ function preserveOmittedFields(args, row, fields) {
 }
 
 const UPDATE_SPECS = {
+  product_maintenance_contract_update: maintenanceContract.updateSpec,
   product_update: {
     sql: 'SELECT name, description, owner_id FROM pms_product WHERE id = ? AND is_deleted = 0',
     params: (args) => [args.id],
@@ -400,7 +406,9 @@ async function prepareActionUpdate(name, args, database, mergeArguments, lock = 
   return { current, preparedArgs: { ...current, ...args } }
 }
 
-function updateConfirmationState(name, args, current) {
+function updateConfirmationState(name, args, current, target) {
+  if (name === 'product_maintenance_contract_create') return { version: 1,
+    predecessor: ticketService.hashActionArguments({ id: target?.current?.previous_contract_id ?? null, end: target?.predecessor?.effective_end_date ?? null }) }
   if (!UPDATE_SPECS[name]) return undefined
   return {
     version: 1,
@@ -409,7 +417,17 @@ function updateConfirmationState(name, args, current) {
   }
 }
 
-function assertUpdateConfirmation(name, args, current, ticket) {
+function assertUpdateConfirmation(name, args, current, ticket, target) {
+  if (name === 'product_maintenance_contract_create') {
+    const preview = typeof ticket.preview === 'string' ? JSON.parse(ticket.preview) : ticket.preview
+    const now = updateConfirmationState(name, args, current, target)
+    if (preview?._executionState?.version !== 1 || preview._executionState.predecessor !== now.predecessor) {
+      const error = new Error('产品运维合同的续签前序在预览后已变化，请重新查询、预览并确认')
+      error.code = 'MCP_DATA_CHANGED'
+      throw error
+    }
+    return
+  }
   if (!UPDATE_SPECS[name]) return
   const storedPreview = typeof ticket?.preview === 'string' ? JSON.parse(ticket.preview) : ticket?.preview
   const baseline = storedPreview?._executionState
@@ -581,6 +599,7 @@ async function loadOneTarget(database, {
 }
 
 function mainTargetType(name) {
+  if (maintenanceContract.handles(name)) return undefined
   return Object.keys(MAIN_TARGETS).find((prefix) => name.startsWith(`${prefix}_`))
 }
 
@@ -704,6 +723,7 @@ async function loadReorderTargetSnapshot(name, args, database) {
 }
 
 async function loadActionTargetSnapshot(name, args, database = db) {
+  if (maintenanceContract.handles(name)) return maintenanceContract.loadTarget(name, args, database)
   if (name.startsWith('follow_up_record_')) {
     const target = resolveFollowUpTarget(args.target_type, args.target_id)
     const nameColumn = { project: 'name', requirement: 'title', task: 'name' }[args.target_type]
@@ -938,6 +958,7 @@ function assertActionTargetOwnership(target, context, mode, actionName, args = {
 }
 
 const actions = {
+  ...maintenanceContract.actions,
   product_create: [product.create, (a) => ({ body: cleanBody(a) })],
   product_update: [product.update, (a) => ({ params: { id: id(a) }, body: cleanBody(a) })],
   product_change_status: [product.toggleStatus, (a) => ({ params: { id: id(a) }, body: cleanBody(a) })],
@@ -1343,6 +1364,7 @@ async function validateFileActionLimits(name, args, database) {
 }
 
 async function validateActionBusinessRules(name, args, database = db, file) {
+  if (maintenanceContract.handles(name)) await maintenanceContract.validate(name, args, database, file)
   if (name === 'task_create_subtask') {
     const parent = await database.prepare('SELECT id, status, parent_task_id FROM pms_task WHERE id = ? AND is_deleted = 0').get(args.parent_id)
     if (!parent) throw businessValidationError('parent_id', '主任务不存在')
@@ -1478,10 +1500,12 @@ async function validateActionBusinessRules(name, args, database = db, file) {
 }
 
 function fileConfirmationState(file) {
+  if (Array.isArray(file)) return { version: 2, files: file.map(maintenanceContract.fileState) }
   return { version: 1, size: file.buffer.length, sha256: crypto.createHash('sha256').update(file.buffer).digest('hex') }
 }
 
 async function lockActionTargets(name, args, database) {
+  if (maintenanceContract.handles(name)) return maintenanceContract.lock(args, database)
   // Lock parents before children; re-read snapshots in a separate statement after
   // waiting, so relationship subqueries cannot authorize using a stale snapshot.
   let type = mainTargetType(name)
@@ -1513,6 +1537,7 @@ async function lockActionTargets(name, args, database) {
 }
 
 async function prepareUploadFile(name, args, ticket) {
+  if (name === 'product_maintenance_contract_create') return maintenanceContract.prepareFiles(args, ticket, buildFileFromUrl)
   if (!name.endsWith('_upload')) return undefined
   const preview = typeof ticket?.preview === 'string' ? JSON.parse(ticket.preview) : ticket?.preview
   const baseline = preview?._fileState
@@ -1598,7 +1623,7 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
       displayChanges,
     }
     const ticket = await actionTicketService.createTicket(context, name, args, preview, riskLevel,
-      updateConfirmationState(name, args, initial.current), file && fileConfirmationState(file))
+      updateConfirmationState(name, args, initial.current, target), file && fileConfirmationState(file))
     return {
       ...ticket,
       riskLevel,
@@ -1632,12 +1657,15 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
           const file = await prepareUploadFile(name, args, ticket)
           await lockTargets(name, args, database)
           const { current, preparedArgs, target: currentTarget } = await prepare(true, file)
-          assertUpdateConfirmation(name, args, current, ticket)
+          assertUpdateConfirmation(name, args, current, ticket, currentTarget)
           const [handler, buildInput] = definition
           const input = await buildInput(preparedArgs, file)
           handlerStarted = true
           const data = unwrapEnvelope(await invokeController(handler, context, input))
-          const verification = await verifyActionResult(name, preparedArgs, database)
+          const verification = await verifyActionResult(name, preparedArgs, database, data)
+          const resultTarget = maintenanceContract.handles(name)
+            ? { ...currentTarget, id: verification.attachmentId ?? verification.contractId }
+            : currentTarget
           return {
             success: true,
             outcome: 'executed',
@@ -1647,8 +1675,8 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
             riskReason,
             requiresConfirmation: false,
             executed: true,
-            target: currentTarget,
-            affectedTargets: [currentTarget],
+            target: resultTarget,
+            affectedTargets: [resultTarget],
             changes: buildPreviewChanges(args),
             resultStatus: 'success',
             businessResult: data,
@@ -1676,6 +1704,7 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
     return outcome.value
   } catch (error) {
     const externalEffect = handlerStarted && (name.endsWith('_upload')
+      || ['product_maintenance_contract_create', 'product_maintenance_contract_attachment_delete'].includes(name)
       || ['contract_delete', 'contract_attachment_delete', 'stage_delivery_delete'].includes(name))
     if (error.transactionOutcomeUnknown || externalEffect) {
       const uncertain = new Error('操作结果无法完全确认，可能已发生数据库提交或外部文件变更；请先查询业务结果及审计记录，不要直接重试')
@@ -1687,7 +1716,8 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
   }
 }
 
-async function verifyActionResult(name, args, database = db) {
+async function verifyActionResult(name, args, database = db, data) {
+  if (maintenanceContract.handles(name)) return maintenanceContract.verify(name, args, database, data)
   if (name !== 'business_attachment_delete') return null
 
   const attachmentId = Number(args.attachment_id)

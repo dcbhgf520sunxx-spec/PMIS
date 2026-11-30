@@ -12,7 +12,7 @@ const DETAIL_FIELD_ORDER = [
   'name', 'owner_id', 'description', 'status',
   'maintenance_contract_target', 'maintenance_contract_code', 'maintenance_contract_name', 'maintenance_contract_supplier',
   'maintenance_contract_signed_date', 'maintenance_contract_service_start_date', 'maintenance_contract_service_end_date',
-  'maintenance_contract_amount', 'maintenance_contract_remark',
+  'maintenance_contract_amount', 'maintenance_contract_remark', 'maintenance_contract_attachment',
   'maintenance_contract_termination_date', 'maintenance_contract_termination_reason',
 ]
 const HISTORY_FIELD_LABELS = {
@@ -23,6 +23,7 @@ const HISTORY_FIELD_LABELS = {
   maintenance_contract_service_end_date: '服务结束时间', maintenance_contract_amount: '合同金额（元）',
   maintenance_contract_remark: '备注', maintenance_contract_termination_date: '终止时间',
   maintenance_contract_termination_reason: '终止原因',
+  maintenance_contract_attachment: '合同附件',
 }
 const HISTORY_DATE_FIELDS = new Set([
   'maintenance_contract_signed_date', 'maintenance_contract_service_start_date',

@@ -16,20 +16,20 @@ const { createOperationId } = require('../utils/operationHistory')
 const { normalizeOriginalName, removeAttachmentFile, resolveAttachmentPath } = require('../services/projectContractAttachmentService')
 const { loadOssAttachment, uploadAttachmentToOss } = require('../services/projectContractOssService')
 
-async function findProduct(productId) {
-  return db.prepare('SELECT id, name, owner_id FROM pms_product WHERE id = ? AND is_deleted = 0').get(productId)
+async function findProduct(productId, database = db) {
+  return database.prepare('SELECT id, name, owner_id FROM pms_product WHERE id = ? AND is_deleted = 0').get(productId)
 }
 
-async function findSupplier(supplierId) {
-  return db.prepare(`SELECT supplier.id, supplier.name
+async function findSupplier(supplierId, database = db) {
+  return database.prepare(`SELECT supplier.id, supplier.name
     FROM pms_archive supplier
     JOIN pms_archive_type type ON type.id = supplier.archive_type_id
     WHERE supplier.id = ? AND supplier.status = 1 AND supplier.is_deleted = 0
       AND type.name = '供应商' AND type.status = 1 AND type.is_deleted = 0`).get(supplierId)
 }
 
-async function findContract(productId, contractId) {
-  return db.prepare(`SELECT contract.*, product.name product_name, supplier.name supplier_name,
+async function findContract(productId, contractId, database = db) {
+  return database.prepare(`SELECT contract.*, product.name product_name, supplier.name supplier_name,
       predecessor.contract_name previous_contract_name, creator.real_name creator_name, updater.real_name updater_name,
       EXISTS (SELECT 1 FROM pms_product_maintenance_contract successor
         WHERE successor.previous_contract_id = contract.id AND successor.is_deleted = 0) has_successor
@@ -74,10 +74,10 @@ function handleContractWriteError(res, error, fallbackMessage) {
   fail(res, 500, 500, fallbackMessage)
 }
 
-async function latestContract(productId, excludeId) {
+async function latestContract(productId, excludeId, database = db) {
   const exclusion = excludeId ? ' AND id <> ?' : ''
   const params = excludeId ? [productId, excludeId] : [productId]
-  return db.prepare(`SELECT * FROM pms_product_maintenance_contract
+  return database.prepare(`SELECT * FROM pms_product_maintenance_contract
     WHERE product_id = ? AND is_deleted = 0${exclusion}
     ORDER BY service_start_date DESC, id DESC LIMIT 1`).get(...params)
 }
@@ -89,7 +89,41 @@ async function writeMaintenanceContractHistory(userId, action, productId, change
   return operationId
 }
 
-async function validateContract(res, productId, body, current) {
+async function lockMaintenanceContractScope(productId, database = db) {
+  await database.prepare('SELECT id FROM pms_product WHERE id = ? AND is_deleted = 0 FOR UPDATE').get(productId)
+  await database.prepare(`SELECT id FROM pms_product_maintenance_contract
+    WHERE product_id = ? AND is_deleted = 0 ORDER BY id FOR UPDATE`).all(productId)
+  await database.prepare(`SELECT attachment.id FROM pms_product_maintenance_contract_attachment attachment
+    JOIN pms_product_maintenance_contract contract ON contract.id = attachment.contract_id
+    WHERE contract.product_id = ? AND contract.is_deleted = 0 AND attachment.is_deleted = 0
+    ORDER BY attachment.contract_id, attachment.id FOR UPDATE OF attachment`).all(productId)
+}
+
+function transactionalContractWrite(handler, fallbackMessage) {
+  return async (req, res) => {
+    const rejectedResponse = new Error('运维合同写入未成功')
+    const buffered = {
+      locals: res.locals,
+      statusCode: 200,
+      status(code) { this.statusCode = code; return this },
+      json(payload) { this.payload = payload; return this },
+    }
+    try {
+      await db.withTransaction(async (tx) => {
+        await lockMaintenanceContractScope(req.params.id, tx)
+        await handler(req, buffered)
+        // Existing handlers return envelopes on failure; roll back before forwarding any response.
+        if (!buffered.payload || buffered.statusCode >= 400 || buffered.payload.code !== 0) throw rejectedResponse
+      })
+    } catch (error) {
+      if (error.transactionOutcomeUnknown) throw error
+      if (error !== rejectedResponse) return handleContractWriteError(res, error, fallbackMessage)
+    }
+    return res.status(buffered.statusCode).json(buffered.payload)
+  }
+}
+
+async function validateContract(res, productId, body, current, database = db) {
   const required = {
     contract_code: '请输入合同编号', contract_name: '请输入合同名称', supplier_id: '请选择供应商',
     signed_date: '请选择签订日期', service_start_date: '请选择服务开始日期',
@@ -103,11 +137,11 @@ async function validateContract(res, productId, body, current) {
   }
   const contractCodeError = current && validateImmutableContractCode(current.contract_code, body.contract_code)
   if (contractCodeError) { failField(res, 'contract_code', contractCodeError); return null }
-  const product = await findProduct(productId)
+  const product = await findProduct(productId, database)
   if (!product) { fail(res, 404, 404, '产品不存在'); return null }
-  const supplier = await findSupplier(Number(body.supplier_id))
+  const supplier = await findSupplier(Number(body.supplier_id), database)
   if (!supplier) { failField(res, 'supplier_id', '供应商不存在、已停用或不属于供应商档案'); return null }
-  const duplicate = current ? null : await db.prepare('SELECT id FROM pms_product_maintenance_contract WHERE contract_code = ? AND is_deleted = 0').get(body.contract_code.trim())
+  const duplicate = current ? null : await database.prepare('SELECT id FROM pms_product_maintenance_contract WHERE contract_code = ? AND is_deleted = 0').get(body.contract_code.trim())
   if (duplicate) { failField(res, 'contract_code', '合同编号已存在'); return null }
   const amount = Number(body.contract_amount)
   if (!Number.isFinite(amount) || amount <= 0) { failField(res, 'contract_amount', '合同金额必须大于0'); return null }
@@ -117,12 +151,12 @@ async function validateContract(res, productId, body, current) {
 
   let predecessor = null
   let successor = null
-  if (current?.previous_contract_id) predecessor = await findContract(productId, current.previous_contract_id)
+  if (current?.previous_contract_id) predecessor = await findContract(productId, current.previous_contract_id, database)
   if (current) {
-    successor = await db.prepare(`SELECT * FROM pms_product_maintenance_contract
+    successor = await database.prepare(`SELECT * FROM pms_product_maintenance_contract
       WHERE previous_contract_id = ? AND is_deleted = 0`).get(current.id)
   } else {
-    predecessor = await latestContract(productId)
+    predecessor = await latestContract(productId, undefined, database)
   }
   const dateError = validateContractDates({
     serviceStartDate: body.service_start_date,
@@ -139,6 +173,9 @@ async function validateContract(res, productId, body, current) {
   }
   return { product, supplier, predecessor }
 }
+
+exports.validateContract = validateContract
+exports.lockMaintenanceContractScope = lockMaintenanceContractScope
 
 exports.list = async (req, res) => {
   try {
@@ -302,6 +339,10 @@ exports.uploadAttachment = async (req, res) => {
       req.file.buffer.length, Number(count.count), req.user.id, req.user.id
     )
     const attachment = (await findAttachments(contract.id)).find((item) => Number(item.id) === Number(result.lastInsertRowid))
+    await writeMaintenanceContractHistory(req.user.id, '上传运维合同附件', req.params.id, [
+      { field: 'maintenance_contract_target', oldVal: '', newVal: contract.contract_code },
+      { field: 'maintenance_contract_attachment', oldVal: '', newVal: req.file.originalname },
+    ], req.ip, contract.product_name)
     ok(res, attachment)
   } catch (error) {
     if (error.statusCode === 400) return fail(res, 400, 400, error.message)
@@ -331,9 +372,28 @@ exports.deleteAttachment = async (req, res) => {
     if (validateContractAttachmentCount((await countAttachments(req.params.contractId)) - 1)) {
       return fail(res, 400, 400, '合同附件至少保留1个')
     }
-    await db.prepare(`UPDATE pms_product_maintenance_contract_attachment SET is_deleted = 1, updater_id = ?, updated_at = NOW()
+    const contract = await findContract(req.params.id, req.params.contractId)
+    if (!contract) return fail(res, 404, 404, '运维合同不存在')
+    const result = await db.prepare(`UPDATE pms_product_maintenance_contract_attachment SET is_deleted = 1, updater_id = ?, updated_at = NOW()
       WHERE id = ? AND contract_id = ? AND is_deleted = 0`).run(req.user.id, attachment.id, req.params.contractId)
-    if (!attachment.oss_response) await removeAttachmentFile(attachment.storage_name).catch(console.error)
+    if (result.changes > 0) {
+      if (!attachment.oss_response) await removeAttachmentFile(attachment.storage_name).catch(console.error)
+      await writeMaintenanceContractHistory(req.user.id, '删除运维合同附件', req.params.id, [
+        { field: 'maintenance_contract_target', oldVal: '', newVal: contract.contract_code },
+        { field: 'maintenance_contract_attachment', oldVal: attachment.original_name, newVal: '' },
+      ], req.ip, contract.product_name)
+    }
     ok(res, null)
   } catch (error) { console.error(error); fail(res, 500, 500, '删除运维合同附件失败') }
+}
+
+for (const [name, message] of Object.entries({
+  create: '创建运维合同失败',
+  update: '更新运维合同失败',
+  terminate: '终止运维合同失败',
+  remove: '删除运维合同失败',
+  uploadAttachment: '上传运维合同附件失败',
+  deleteAttachment: '删除运维合同附件失败',
+})) {
+  exports[name] = transactionalContractWrite(exports[name], message)
 }

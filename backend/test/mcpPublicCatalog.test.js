@@ -15,13 +15,14 @@ test('public MCP catalog exposes completion Query alongside existing tools and p
   const query = filterToolsForContext({ endpointType: 'query', allowedMenuPaths: allMenus })
   const action = filterToolsForContext({ endpointType: 'action', allowedMenuPaths: allMenus })
 
-  assert.equal(query.length, 19)
-  assert.equal(action.length, 21)
+  assert.equal(query.length, 20)
+  assert.equal(action.length, 24)
   assert.deepEqual(query.map((tool) => tool.name), [
     'sidm_standard_ontology_query',
     'global_search',
     'business_attachment_search',
     'product_search',
+    'product_maintenance_contract_search',
     'project_search',
     'stage_plan_search',
     'contract_search',
@@ -41,6 +42,9 @@ test('public MCP catalog exposes completion Query alongside existing tools and p
   assert.deepEqual(action.map((tool) => tool.name), [
     'product_manage',
     'product_status',
+    'product_maintenance_contract_manage',
+    'product_maintenance_contract_flow',
+    'product_maintenance_contract_attachment_manage',
     'project_manage',
     'project_status',
     'requirement_manage',
@@ -162,7 +166,7 @@ test('business attachment action is exposed and scoped by current employee menu 
       'task_priority_adjust',
     ]),
   })
-  assert.equal(completeTools.length, 24)
+  assert.equal(completeTools.length, 27)
 })
 
 test('public task action resolves to the existing internal command without operation leakage', () => {
@@ -318,7 +322,7 @@ test('public action metadata describes operation branches and status-specific fi
 })
 
 test('every public tool and operation branch has complete metadata', () => {
-  assert.equal(publicToolCatalog.length, 43)
+  assert.equal(publicToolCatalog.length, 47)
   for (const tool of publicToolCatalog) {
     assert.ok(tool.title, `${tool.name}缺少标题`)
     assert.ok(tool.description, `${tool.name}缺少说明`)
