@@ -7,7 +7,7 @@ const { normalizeToolError } = require('../src/mcp/createServer')
 const { decorateQueryResult } = require('../src/mcp/queryTools')
 
 test('every MCP tool publishes described input fields and an output schema', () => {
-  assert.equal(toolCatalog.length, 89)
+  assert.equal(toolCatalog.length, 97)
   for (const tool of toolCatalog) {
     assert.ok(tool.description, `${tool.name}缺少工具说明`)
     assert.ok(tool.outputSchema, `${tool.name}缺少输出Schema`)
@@ -37,6 +37,7 @@ test('nested MCP input fields are described and update tools are truly sparse', 
     stage_update: ['mode', 'project_id', 'stage_id'],
     stage_item_update: ['mode', 'project_id', 'item_id'],
     contract_update: ['mode', 'project_id'],
+    product_maintenance_contract_update: ['mode', 'product_id', 'contract_id'],
     payment_update: ['mode', 'project_id', 'payment_id'],
   }
   for (const [name, required] of Object.entries(updateTargets)) {

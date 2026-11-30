@@ -3,6 +3,7 @@ const product = require('../controllers/productController')
 const project = require('../controllers/projectController')
 const stagePlan = require('../controllers/projectStagePlanController')
 const contract = require('../controllers/projectContractController')
+const productMaintenanceContract = require('../controllers/productMaintenanceContractController')
 const requirement = require('../controllers/requirementController')
 const task = require('../controllers/taskController')
 const bug = require('../controllers/bugController')
@@ -21,9 +22,12 @@ const { allowedPlanItemStatuses } = require('../services/projectStagePlanRules')
 const { normalizeMcpQueryContent } = require('./contentPolicy')
 const { createDownloadUrl } = require('../services/mcpFileDownloadService')
 const { controllerSortField } = require('./sortFields')
+const { deriveContractStatus, MAINTENANCE_CONTRACT_STATUS_LABELS } = require('../services/productMaintenanceContractRules')
+const { getShanghaiDateText } = require('../utils/date')
 
 const GLOBAL_SEARCH_TOOLS = [
   ['/products', 'product_search'],
+  ['/products', 'product_maintenance_contract_search'],
   ['/projects', 'project_search'],
   ['/projects', 'stage_plan_search'],
   ['/projects', 'contract_search'],
@@ -35,6 +39,7 @@ const GLOBAL_SEARCH_TOOLS = [
 ]
 const GLOBAL_KEYWORD_FIELDS = {
   product_search: 'name',
+  product_maintenance_contract_search: 'keyword',
   project_search: 'name',
   stage_plan_search: 'keyword',
   contract_search: 'keyword',
@@ -527,6 +532,102 @@ async function searchContracts(args = {}, database = db) {
   })
 }
 
+const MAINTENANCE_CONTRACT_FIELDS = [
+  'id', 'product_id', 'product_name', 'product_owner_id', 'contract_code', 'contract_name', 'supplier_id', 'supplier_name',
+  'signed_date', 'service_start_date', 'service_end_date', 'contract_amount', 'remark', 'previous_contract_id', 'previous_contract_name',
+  'has_successor', 'termination_date', 'termination_reason', 'attachment_count', 'creator_id', 'creator_name', 'updater_id', 'updater_name', 'created_at', 'updated_at',
+]
+function presentMaintenanceContract(row, context, now) {
+  const record = Object.fromEntries(MAINTENANCE_CONTRACT_FIELDS.filter(field => row[field] !== undefined).map(field => [field, row[field]]))
+  record.has_successor = Boolean(row.has_successor)
+  record.attachment_count = Number(row.attachment_count || 0)
+  record.status = deriveContractStatus(record, getShanghaiDateText(now))
+  record.status_label = MAINTENANCE_CONTRACT_STATUS_LABELS[record.status]
+  record.allowed_operations = []
+  if (context.allowedMenuPaths.has('/products') && positiveId(context.user?.id)
+    && positiveId(context.user.id) === positiveId(row.product_owner_id)) {
+    record.allowed_operations.push('update')
+    if (!record.has_successor) {
+      record.allowed_operations.push('delete', 'renew')
+      if (record.status !== 'terminated') record.allowed_operations.push('terminate')
+    }
+    if (record.attachment_count < 10) record.allowed_operations.push('attachment_upload')
+    if (record.attachment_count > 1) record.allowed_operations.push('attachment_delete')
+  }
+  return record
+}
+
+async function searchProductMaintenanceContracts(args = {}, context, database = db, now) {
+  const where = ['c.is_deleted = 0', 'p.is_deleted = 0']
+  const params = []
+  const keyword = String(args.keyword || '').trim()
+  if (keyword) {
+    where.push("(p.name ILIKE ? OR c.contract_code ILIKE ? OR c.contract_name ILIKE ? OR supplier.name ILIKE ? OR COALESCE(c.remark, '') ILIKE ?)")
+    params.push(...Array(5).fill(`%${keyword}%`))
+  }
+  for (const field of ['product_id', 'supplier_id']) {
+    const id = positiveId(args[field])
+    if (id) { where.push(`c.${field} = ?`); params.push(id) }
+  }
+  if (args.status) { where.push('contract_state.status = ?'); params.push(args.status) }
+  for (const field of ['signed_date', 'service_start_date', 'service_end_date']) {
+    if (args[`${field}_from`]) { where.push(`c.${field} >= ?`); params.push(args[`${field}_from`]) }
+    if (args[`${field}_to`]) { where.push(`c.${field} <= ?`); params.push(args[`${field}_to`]) }
+  }
+  const today = getShanghaiDateText(now)
+  const result = await runPagedSearch({
+    args, database, where, params,
+    from: `FROM pms_product_maintenance_contract c
+      JOIN pms_product p ON p.id = c.product_id
+      JOIN pms_archive supplier ON supplier.id = c.supplier_id
+      LEFT JOIN pms_product_maintenance_contract predecessor ON predecessor.id = c.previous_contract_id
+      CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM pms_product_maintenance_contract successor
+        WHERE successor.previous_contract_id = c.id AND successor.is_deleted = 0) has_successor) chain
+      CROSS JOIN LATERAL (SELECT CASE
+        WHEN c.termination_date IS NOT NULL THEN 'terminated'
+        WHEN chain.has_successor THEN 'renewed'
+        WHEN c.service_start_date IS NULL OR c.service_end_date IS NULL THEN 'unknown'
+        WHEN '${today}'::DATE < c.service_start_date THEN 'pending'
+        WHEN '${today}'::DATE > c.service_end_date THEN 'expired'
+        ELSE 'active' END status) contract_state`,
+    select: `c.id, c.product_id, p.name product_name, p.owner_id product_owner_id,
+      c.contract_code, c.contract_name, c.supplier_id, supplier.name supplier_name, c.signed_date,
+      c.service_start_date, c.service_end_date, c.contract_amount, c.remark, c.previous_contract_id,
+      predecessor.contract_name previous_contract_name, chain.has_successor, c.termination_date, c.termination_reason,
+      (SELECT COUNT(*)::INTEGER FROM pms_product_maintenance_contract_attachment a WHERE a.contract_id = c.id AND a.is_deleted = 0) attachment_count,
+      c.created_at, c.updated_at`,
+    orderBy: sortClause(args, {
+      product_name: 'p.name', contract_code: 'c.contract_code', contract_name: 'c.contract_name', supplier_name: 'supplier.name',
+      signed_date: 'c.signed_date', service_start_date: 'c.service_start_date', service_end_date: 'c.service_end_date',
+      contract_amount: 'c.contract_amount', status: 'contract_state.status', created_at: 'c.created_at',
+    }, 'c.service_start_date DESC, c.id DESC', 'c.id'),
+  })
+  return { ...result, items: result.items.map(row => presentMaintenanceContract(row, context, now)) }
+}
+
+async function getProductMaintenanceContract(args, context, dependencies) {
+  const database = dependencies.database || db
+  const target = await database.prepare(`SELECT c.product_id, p.owner_id product_owner_id
+    FROM pms_product_maintenance_contract c JOIN pms_product p ON p.id = c.product_id AND p.is_deleted = 0
+    WHERE c.id = ? AND c.is_deleted = 0`).get(requireId(args))
+  if (!target) {
+    const error = new Error('运维合同不存在')
+    error.code = 'MCP_NOT_FOUND'
+    throw error
+  }
+  const value = unwrapEnvelope(await invokeController(productMaintenanceContract.getById, context, {
+    params: { id: target.product_id, contractId: args.id },
+  }))
+  const makeDownloadUrl = dependencies.createDownloadUrl || createDownloadUrl
+  const attachments = (value.attachments || []).map(attachment => {
+    const metadata = Object.fromEntries(['id', 'contract_id', 'original_name', 'mime_type', 'file_size', 'sort_order', 'created_at', 'creator_name']
+      .filter(field => attachment[field] !== undefined).map(field => [field, attachment[field]]))
+    const resourceUri = attachmentResourceUri({ attachment_type: 'product_maintenance_contract', product_id: value.product_id, business_id: value.id, file_id: attachment.id })
+    return { ...metadata, resource_uri: resourceUri, download_url: makeDownloadUrl(resourceUri, context.user.id), delivery_mode: 'temporary_url' }
+  })
+  return { ...presentMaintenanceContract({ ...value, product_owner_id: target.product_owner_id, attachment_count: attachments.length }, context, dependencies.now), attachments }
+}
+
 async function searchPayments(args = {}, database = db) {
   const where = [
     'r.is_deleted = 0',
@@ -708,6 +809,9 @@ async function dispatchQueryTool(name, args, context, dependencies = {}) {
   }
   if (name === 'stage_plan_search') return normalizeMcpQueryContent(decorateQueryResult(name, normalizeSearchResult(await searchStagePlans(args, dependencies.database, context))), { summary: true })
   if (name === 'contract_search') return normalizeMcpQueryContent(decorateQueryResult(name, normalizeSearchResult(await searchContracts(args, dependencies.database))), { summary: true })
+  if (name === 'product_maintenance_contract_search') return normalizeMcpQueryContent(normalizeSearchResult(
+    await searchProductMaintenanceContracts(args, context, dependencies.database, dependencies.now)), { summary: true })
+  if (name === 'product_maintenance_contract_get') return normalizeMcpQueryContent(await getProductMaintenanceContract(args, context, dependencies))
   if (name === 'payment_search') return normalizeMcpQueryContent(decorateQueryResult(name, normalizeSearchResult(await searchPayments(args, dependencies.database))), { summary: true })
   if (name === 'business_options') return searchBusinessOptions(args, dependencies.database)
   if (name === 'follow_up_record_list') {

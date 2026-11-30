@@ -375,6 +375,7 @@ test('global search builds one zero-filter search per permitted business domain'
   }
   assert.deepEqual(buildGlobalSearchPlan({}, context), [
     { name: 'product_search', args: { page_size: 20 } },
+    { name: 'product_maintenance_contract_search', args: { page_size: 20 } },
     { name: 'project_search', args: { page_size: 20 } },
     { name: 'stage_plan_search', args: { page_size: 20 } },
     { name: 'contract_search', args: { page_size: 20 } },
@@ -390,6 +391,7 @@ test('global search translates one keyword into each module search field', () =>
   }
   assert.deepEqual(buildGlobalSearchPlan({ keyword: '交付', page_size: 5 }, context), [
     { name: 'product_search', args: { name: '交付', page_size: 5 } },
+    { name: 'product_maintenance_contract_search', args: { keyword: '交付', page_size: 5 } },
     { name: 'requirement_search', args: { title: '交付', page_size: 5 } },
     { name: 'bug_search', args: { title: '交付', page_size: 5 } },
     { name: 'work_order_search', args: { problem_desc: '交付', page_size: 5 } },
@@ -469,6 +471,7 @@ test('global search dispatches every permitted zero-filter search and groups the
     keyword: null,
     results: {
       product_search: { name: 'product_search', pageSize: 20 },
+      product_maintenance_contract_search: { name: 'product_maintenance_contract_search', pageSize: 20 },
       task_search: { name: 'task_search', pageSize: 20 },
     },
   })

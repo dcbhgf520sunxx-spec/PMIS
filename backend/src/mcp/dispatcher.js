@@ -29,6 +29,8 @@ const FOLLOW_UP_TARGET_MENU_PATHS = {
 }
 
 const AUDIT_MODULES = {
+  product_maintenance_contract_attachment: '产品运维合同附件',
+  product_maintenance_contract: '产品运维合同',
   product: '产品',
   project: '项目',
   requirement: '需求',
@@ -53,7 +55,9 @@ function auditModule(commandName) {
 function buildAuditSummary(commandName, args = {}, result) {
   const target = Array.isArray(result?.affectedTargets) ? result.affectedTargets[0] : null
   const type = target?.type || auditModule(commandName)
-  const fallbackId = commandName.startsWith('payment_')
+  const fallbackId = commandName.startsWith('product_maintenance_contract_')
+    ? args.attachment_id || args.contract_id || args.product_id
+    : commandName.startsWith('payment_')
     ? args.payment_id || args.stage_id
     : commandName.startsWith('contract_attachment_')
       ? args.attachment_id
@@ -409,7 +413,7 @@ function validateToolPermission(definition, args, context) {
       : definition.name.startsWith('follow_up_record_')
         ? FOLLOW_UP_TARGET_MENU_PATHS[args.target_type]
       : definition._meta.menuPath
-  if (menuPath && !context.allowedMenuPaths.has(menuPath)) {
+  if (menuPath && !(Array.isArray(menuPath) ? menuPath : [menuPath]).some(path => context.allowedMenuPaths.has(path))) {
     const error = new Error('当前账号没有该业务模块权限')
     error.code = 'MCP_PERMISSION_DENIED'
     throw error
