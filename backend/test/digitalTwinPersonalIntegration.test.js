@@ -22,7 +22,8 @@ test('个人数字孪生真实数据库及HTTP：本人限定、责任去重、�
         await db.prepare('INSERT INTO pms_project_member(project_id,user_id) VALUES(?,?)').run(project, user.id);
         const archive = await db.prepare('SELECT id FROM pms_archive WHERE is_deleted=0 ORDER BY id LIMIT 1').get();
         const createTask = async (name, owner, parent) => {
-            const task = (await db.prepare('INSERT INTO pms_task(name,source_type,project_id,task_type,priority,status,parent_task_id,expected_end_date) VALUES(?,1,?,?,2,1,?,CURRENT_DATE-1)').run(name, project, archive.id, parent || null)).lastInsertRowid;
+            const task = (await db.prepare(`INSERT INTO pms_task(name,source_type,project_id,task_type,priority,status,parent_task_id,expected_end_date)
+                VALUES(?,1,?,?,2,1,?,GREATEST(CURRENT_DATE-1,DATE_TRUNC('month',CURRENT_DATE)::date))`).run(name, project, archive.id, parent || null)).lastInsertRowid;
             await db.prepare('INSERT INTO pms_task_owner(task_id,user_id) VALUES(?,?) RETURNING task_id').run(task, owner);
             return task;
         };

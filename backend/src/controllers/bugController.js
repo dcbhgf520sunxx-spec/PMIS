@@ -168,7 +168,7 @@ exports.batchAssign = async (req, res) => {
     if (!ids.length) return fail(res, 400, 400, '请选择要指派的 BUG')
     const assignee = await db.prepare('SELECT id,real_name FROM pms_user WHERE id=? AND is_deleted=0 AND status=1').get(assigneeId)
     if (!assignee) return fail(res, 400, 400, '指派人不存在或已停用')
-    let updated = 0
+    const updatedIds = []
     await db.transaction(async (connection) => {
       const rows = await connection.prepare(`SELECT id,title,assignee_id FROM pms_bug WHERE id IN (${ids.map(() => '?').join(',')}) AND is_deleted=0 ORDER BY id FOR UPDATE`).all(...ids)
       if (rows.length !== ids.length) throw new Error('部分 BUG 不存在或已删除，请刷新后重试')
@@ -176,10 +176,10 @@ exports.batchAssign = async (req, res) => {
         if (Number(row.assignee_id) === assigneeId) continue
         await connection.prepare('UPDATE pms_bug SET assignee_id=?,updater_id=?,updated_at=NOW()WHERE id=?').run(assigneeId, req.user.id, row.id)
         await connection.writeLog(req.user.id, '批量指派', 'BUG', row.id, 'assignee_id', row.assignee_id, assigneeId, req.ip, row.title)
-        updated += 1
+        updatedIds.push(row.id)
       }
     })
-    ok(res, { updated, requested: ids.length })
+    ok(res, { updated: updatedIds.length, requested: ids.length, updatedIds })
   } catch (error) { console.error(error); fail(res, 400, 400, error.message || '批量指派失败') }
 }
 

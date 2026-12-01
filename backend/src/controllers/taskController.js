@@ -438,7 +438,7 @@ exports.batchAssign = async (req, res) => {
     if (!ownerIds.length) return failField(res, 'owner_ids', '请选择负责人')
     const nextOwners = await loadUsers(db, ownerIds)
     if (nextOwners.length !== ownerIds.length) return failField(res, 'owner_ids', '部分负责人不存在或已停用')
-    let updated = 0
+    const updatedIds = []
     await db.transaction(async (connection) => {
       const rows = await connection.prepare(`SELECT id,name FROM pms_task WHERE id IN (${ids.map(() => '?').join(',')}) AND is_deleted=0 ORDER BY id FOR UPDATE`).all(...ids)
       if (rows.length !== ids.length) throw new Error('部分任务不存在或已删除，请刷新后重试')
@@ -448,10 +448,10 @@ exports.batchAssign = async (req, res) => {
         await saveOwners(connection, row.id, ownerIds)
         await connection.prepare('UPDATE pms_task SET updater_id=?,updated_at=NOW()WHERE id=?').run(req.user.id, row.id)
         await connection.writeLog(req.user.id, '批量指派', '任务', row.id, 'owner_ids', ownerNames(oldOwners), ownerNames(nextOwners), req.ip, row.name)
-        updated += 1
+        updatedIds.push(row.id)
       }
     })
-    ok(res, { updated, requested: ids.length })
+    ok(res, { updated: updatedIds.length, requested: ids.length, updatedIds })
   } catch (error) {
     console.error(error)
     fail(res, 400, 400, error.message || '批量指派失败')

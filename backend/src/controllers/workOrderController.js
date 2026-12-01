@@ -446,7 +446,7 @@ exports.batchAssign = async (req, res) => {
       return fail(res, 400, 400, '跟进人不存在或已停用')
     }
 
-    let updatedCount = 0
+    const updatedIds = []
     await db.transaction(async (conn) => {
       const placeholders = workOrderIds.map(() => '?').join(',')
       const rows = await conn.prepare(
@@ -462,11 +462,11 @@ exports.batchAssign = async (req, res) => {
         await conn.prepare('UPDATE pms_work_order SET follower_id = ?, updater_id = ?, updated_at = NOW() WHERE id = ?')
           .run(followerId, operatorId, row.id)
         await conn.writeLog(operatorId, '批量指派', '运维工单', row.id, 'follower_id', row.follower_id, followerId, req.ip)
-        updatedCount += 1
+        updatedIds.push(row.id)
       }
     })
 
-    ok(res, { updated: updatedCount, requested: workOrderIds.length })
+    ok(res, { updated: updatedIds.length, requested: workOrderIds.length, updatedIds })
   } catch (err) {
     console.error(err)
     fail(res, 400, 400, err.message || '批量指派失败')

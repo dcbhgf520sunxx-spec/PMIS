@@ -1562,6 +1562,66 @@ async function prepareUploadFile(name, args, ticket) {
   return file
 }
 
+function executionReceiptTarget(type, rawId, name, code) {
+  const id = Number(rawId)
+  if (!Number.isSafeInteger(id) || id < 1) {
+    const error = new Error('无法确认本次实际写入的记录标识')
+    error.code = 'MCP_RESULT_VERIFICATION_FAILED'
+    throw error
+  }
+  return { type, id, name: typeof name === 'string' ? name.trim() || null : null, ...(code ? { code } : {}) }
+}
+
+const CHILD_WRITE_TYPES = {
+  stage_create: 'stage',
+  stage_item_create: 'stage_item',
+  contract_create: 'contract',
+  payment_create: 'payment',
+  contract_attachment_upload: 'contract_attachment',
+  stage_delivery_upload: 'stage_delivery',
+  business_attachment_upload: 'business_attachment',
+  business_attachment_delete: 'business_attachment',
+}
+
+function executionReceiptTargets(name, args, target, data, verification) {
+  if (name.endsWith('_assign')) {
+    const records = new Map(target.current.map(row => [Number(row.id), row]))
+    const ids = Array.isArray(data?.updatedIds) ? data.updatedIds.map(Number) : null
+    if (!ids || ids.length !== data.updated || new Set(ids).size !== ids.length || ids.some(id => !records.has(id))) {
+      const error = new Error('批量指派实际写入的记录范围校验失败')
+      error.code = 'MCP_RESULT_VERIFICATION_FAILED'
+      throw error
+    }
+    return ids.map(id => executionReceiptTarget(target.type, id, records.get(id).name))
+  }
+  if (name === 'stage_item_batch_create') {
+    if (!Array.isArray(data?.ids) || data.ids.length !== args.items.length || new Set(data.ids.map(Number)).size !== data.ids.length) {
+      const error = new Error('批量新增实际写入的记录范围校验失败')
+      error.code = 'MCP_RESULT_VERIFICATION_FAILED'
+      throw error
+    }
+    return data.ids.map((id, index) => executionReceiptTarget('stage_item', id, args.items[index].name))
+  }
+  if (name.endsWith('_reorder')) {
+    const type = name === 'stage_reorder' ? 'stage' : 'stage_item'
+    return target.proposed.order.map(row => executionReceiptTarget(type, row.id, row.name))
+  }
+  if (name.endsWith('_change_priority') && target.current?.priority != null && Number(target.current.priority) === Number(args.priority)) {
+    return []
+  }
+  const type = CHILD_WRITE_TYPES[name] || target.type
+  const id = maintenanceContract.handles(name)
+    ? verification.attachmentId ?? verification.contractId
+    : name === 'business_attachment_delete'
+      ? verification.attachmentId
+      : /_(create|create_subtask|upload)$/.test(name) ? data?.id : target.id
+  const label = data?.original_name || args.file_name || args.name || args.title || args.contract_name || args.problem_desc
+    || (name.startsWith('follow_up_record_') ? args.content ?? target.current?.content : null)
+    || target.attachment?.name || target.name
+  const code = args.contract_code ?? target.current?.contract_code
+  return [executionReceiptTarget(type, id, label, code)]
+}
+
 async function dispatchActionTool(name, args, context, dependencies = {}) {
   const actionDefinitions = dependencies.actions || actions
   const actionTicketService = dependencies.ticketService || ticketService
@@ -1663,6 +1723,7 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
           handlerStarted = true
           const data = unwrapEnvelope(await invokeController(handler, context, input))
           const verification = await verifyActionResult(name, preparedArgs, database, data)
+          const affectedTargets = executionReceiptTargets(name, preparedArgs, currentTarget, data, verification)
           const resultTarget = maintenanceContract.handles(name)
             ? { ...currentTarget, id: verification.attachmentId ?? verification.contractId }
             : currentTarget
@@ -1676,7 +1737,8 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
             requiresConfirmation: false,
             executed: true,
             target: resultTarget,
-            affectedTargets: [resultTarget],
+            affectedTargets,
+            affectedTargetsExact: true,
             changes: buildPreviewChanges(args),
             resultStatus: 'success',
             businessResult: data,
