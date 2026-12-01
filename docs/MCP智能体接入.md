@@ -238,6 +238,18 @@ MCP 按该分支真实输入 Schema 投影布局。原生专用插槽、不可�
 
 `x-sidm-form` 只属于工具定义，不作为业务参数提交，不修改 `required`、`allOf` 或预览确认执行契约。字段数组顺序就是展示顺序；调用方需要接入此扩展才会采用它，旧调用方可以忽略并保持原行为。此次 SIDM 交付不包含 Vertex 的读取适配。
 
+新增项目阶段、关键事项、项目合同和登记付款的 `create` 分支把固定父对象放在首组“归属信息”。`x-sidm-form.context` 以字段键索引，包含中文 `label`、展示属性 `readOnly: true` 和只读查询 `lookup`。字段仍按分支 Schema 提交原有 ID。
+
+| 操作 | 归属字段顺序 | 名称来源 |
+| --- | --- | --- |
+| `stage_manage/create`、`contract_manage/create` | `project_id` | `business_get(domain=project, target_id=项目ID)` 的 `id` 和 `name` |
+| `stage_item_manage/create` | `project_id` → `stage_id` | 项目来源同上。阶段用 `business_get(domain=stage_plan, target_id=项目ID)`，在 `stages` 内以 `id` 匹配并取 `name` |
+| `payment_manage/create` | `project_id` → `stage_id` | 项目来源同上。付款阶段用 `business_get(domain=contract, target_id=项目ID)`，在 `stages` 内以 `id` 匹配并取 `stage_name` |
+
+用已选业务参数中的 `lookup.targetField` 构造查询的 `target_id`。有 `listKey` 时在对应列表里按归属字段的 ID 匹配，无 `listKey` 时在详情本身校验 ID。按 `idKey` 和 `labelKey` 分别读取标识与名称，显示名称并保留原 ID；缺失或匹配失败时先确定归属再打开可提交表单。更换父对象需要重新选择并生成表单，已有预览需重新确认。项目阶段和合同付款阶段分别从各自的查询结果中选取。
+
+`task_manage/create` 的 `source_type` 是可编辑的关联类型。项目任务填写 `project_id`，需求任务填写 `requirement_id`，日常任务不提交这两个字段。优先级跟随原生布局，排在“基本信息”的任务类型之后。`context.priority` 提供固定值 `value: 0`、`valueLabel: '低'` 和 `readOnly: true`。只含展示值的字段由客户端渲染，不作为 Action 参数提交。项目合同新增的 `stages` 明细按 `stage_name`、`planned_amount` 填写，已有阶段的 `id` 用于编辑。
+
 ## 产品运维合同
 
 产品运维合同与项目合同分别使用独立工具，不能互换标识或权限。仅有产品菜单权限的员工也可查合同及供应商选项，无须项目菜单权限。工具目录、具体操作和可选业务域以当前员工的 `tools/list` 为准。

@@ -36,9 +36,10 @@ test('子任务及运维合同只投影该操作支持字段，原生附件和�
   const create = task.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
   const subtask = task.inputSchema.oneOf.find(item => item.properties.operation.const === 'create_subtask')
   assert.deepEqual(create['x-sidm-form'].sections, [
-    { title: '基本信息', fields: ['name', 'description', 'source_type', 'project_id', 'requirement_id', 'task_type'] },
+    { title: '基本信息', fields: ['name', 'description', 'source_type', 'project_id', 'requirement_id', 'task_type', 'priority'] },
     { title: '处理信息', fields: ['owner_ids', 'start_date', 'expected_end_date'] },
   ])
+  assert.equal(create.properties.priority, undefined)
   assert.deepEqual(subtask['x-sidm-form'].sections[0].fields, ['name', 'description', 'parent_id', 'task_type'])
   const contract = getPublicToolDefinition('product_maintenance_contract_manage', 'action')
   const createContract = contract.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
@@ -46,6 +47,45 @@ test('子任务及运维合同只投影该操作支持字段，原生附件和�
   assert.equal(createContract['x-sidm-form'].sections[0].fields.at(-1), 'attachments')
   assert.equal(editContract['x-sidm-form'].sections[0].fields.includes('attachments'), false)
   assert.equal(createContract['x-sidm-form'].sections[0].fields.includes('_reminder'), false)
+})
+
+test('四个父对象已确定的新增分支先展示只读归属，项目阶段和合同付款阶段分别查询', () => {
+  const project = {
+    label: '所属项目', readOnly: true,
+    lookup: { tool: 'business_get', domain: 'project', targetField: 'project_id', idKey: 'id', labelKey: 'name' },
+  }
+  const projectStage = {
+    label: '所属阶段', readOnly: true,
+    lookup: { tool: 'business_get', domain: 'stage_plan', targetField: 'project_id', listKey: 'stages', idKey: 'id', labelKey: 'name' },
+  }
+  const paymentStage = {
+    label: '合同付款阶段', readOnly: true,
+    lookup: { tool: 'business_get', domain: 'contract', targetField: 'project_id', listKey: 'stages', idKey: 'id', labelKey: 'stage_name' },
+  }
+  for (const [name, context, nextSection] of [
+    ['stage_manage', { project_id: project }, '阶段信息'],
+    ['stage_item_manage', { project_id: project, stage_id: projectStage }, '关键事项'],
+    ['contract_manage', { project_id: project }, '合同信息'],
+    ['payment_manage', { project_id: project, stage_id: paymentStage }, '付款信息'],
+  ]) {
+    const tool = getPublicToolDefinition(name, 'action')
+    const create = tool.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
+    const update = tool.inputSchema.oneOf.find(item => item.properties.operation.const === 'update')
+    assert.deepEqual(create['x-sidm-form'].sections[0], { title: '归属信息', fields: Object.keys(context) }, name)
+    assert.equal(create['x-sidm-form'].sections[1].title, nextSection)
+    assert.deepEqual(create['x-sidm-form'].context, context)
+    assert.equal(update['x-sidm-form'].context, undefined)
+    for (const field of Object.keys(context)) {
+      assert.ok(create.required.includes(field))
+      assert.equal(create.properties[field].readOnly, undefined)
+    }
+  }
+  const task = getPublicToolDefinition('task_manage', 'action').inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
+  assert.deepEqual(task['x-sidm-form'].context, {
+    priority: { label: '优先级', readOnly: true, value: 0, valueLabel: '低' },
+  })
+  assert.ok(task['x-sidm-form'].sections[0].fields.includes('project_id'))
+  assert.ok(task['x-sidm-form'].sections[0].fields.includes('requirement_id'))
 })
 
 test('全部公开 Action 分支都有有效、去重的展示布局，保留现有工单补充字段和未知新增字段', () => {
@@ -57,7 +97,9 @@ test('全部公开 Action 分支都有有效、去重的展示布局，保留现
       const fields = branch['x-sidm-form'].sections.flatMap(section => section.fields)
       assert.equal(new Set(fields).size, fields.length)
       for (const field of fields) {
-        assert.ok(Object.hasOwn(branch.properties, field), `${tool.name}.${field} 不属于该分支`)
+        const context = branch['x-sidm-form'].context?.[field]
+        assert.ok(Object.hasOwn(branch.properties, field) || (context?.readOnly && Object.hasOwn(context, 'value')),
+          `${tool.name}.${field} 必须是当前分支参数或只读展示值`)
         assert.equal(['operation', 'mode', 'confirmation_id', 'idempotency_key'].includes(field), false)
       }
     }
