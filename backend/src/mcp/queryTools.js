@@ -752,6 +752,19 @@ function currentUserId(context) {
   throw error
 }
 
+function currentEmployeeOption(args, context) {
+  const id = currentUserId(context)
+  const { realName: name } = context.user
+  const { page, pageSize } = normalizePage(args)
+  return {
+    optionType: 'user',
+    items: page === 1 ? [{ id, name, displayName: `${name}（用户ID ${id}）` }] : [],
+    total: 1,
+    page,
+    pageSize,
+  }
+}
+
 function buildWorkOrderSearchInput(args, context) {
   const query = normalizeQuery(args, 'work_order_search')
   delete query.view
@@ -813,7 +826,11 @@ async function dispatchQueryTool(name, args, context, dependencies = {}) {
     await searchProductMaintenanceContracts(args, context, dependencies.database, dependencies.now)), { summary: true })
   if (name === 'product_maintenance_contract_get') return normalizeMcpQueryContent(await getProductMaintenanceContract(args, context, dependencies))
   if (name === 'payment_search') return normalizeMcpQueryContent(decorateQueryResult(name, normalizeSearchResult(await searchPayments(args, dependencies.database))), { summary: true })
-  if (name === 'business_options') return searchBusinessOptions(args, dependencies.database)
+  if (name === 'business_options') {
+    return args.person_scope === 'self'
+      ? currentEmployeeOption(args, context)
+      : searchBusinessOptions(args, dependencies.database)
+  }
   if (name === 'follow_up_record_list') {
     const handler = followUpRecord.forTarget(args.target_type, dependencies.database).list
     const value = unwrapEnvelope(await invokeController(handler, context, {

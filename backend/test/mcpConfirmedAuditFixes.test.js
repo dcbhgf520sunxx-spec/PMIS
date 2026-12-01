@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
+const { AjvJsonSchemaValidator } = require('@modelcontextprotocol/sdk/validation/ajv')
 
 const {
   filterToolsForContext,
@@ -70,12 +71,19 @@ test('action output contract declares risk and confirmation lifecycle fields', (
     'confirmationId',
     'expiresAt',
     'affectedTargets',
+    'affectedTargetsExact',
     'resultStatus',
     'target',
     'changes',
     'businessResult',
   ]) {
     assert.ok(output.properties[field], `操作输出缺少 ${field}`)
+  }
+
+  const validate = new AjvJsonSchemaValidator().getValidator(output)
+  for (const current of [{ owner_ids: [8] }, [{ id: 59, owner_ids: [8] }], null]) {
+    const result = validate({ affectedTargets: [{ type: 'task', current }], resultStatus: 'preview' })
+    assert.equal(result.valid, true, result.errorMessage)
   }
 })
 
@@ -233,6 +241,31 @@ test('preview response states that the operation is not executed and requires co
     mode: 'execute',
     confirmation_id: 'ticket-59',
   })
+})
+
+test('execution receipts identify the new child and only the actually assigned tasks', async () => {
+  const context = { user: { id: 8, employeeNo: '005829', realName: '验收员工' } }
+  async function execute(name, args, target, data) {
+    return dispatchActionTool(name, { ...args, mode: 'execute', confirmation_id: 'ticket' }, context, {
+      actions: { [name]: [(_req, res) => res.json({ code: 0, data }), () => ({})] },
+      database: {}, validateStatus: async () => {}, validateBusinessRules: async () => {},
+      mergeArguments: async (_name, values) => values, lockTargets: async () => {},
+      loadTarget: async () => target, ticketService: { consumeTicket: async () => ({}) },
+    })
+  }
+  const parent = { type: 'task', id: 59, name: '主任务', current: { owner_ids: [8] } }
+  const child = await execute('task_create_subtask', { parent_id: 59, name: '  子任务  ' }, parent, { id: 61 })
+  assert.equal(child.affectedTargetsExact, true)
+  assert.deepEqual(child.affectedTargets, [{ type: 'task', id: 61, name: '子任务' }])
+
+  const batch = { type: 'task', ids: [59, 60], current: [
+    { id: 59, name: '改动任务', owner_ids: [8] }, { id: 60, name: '已符合', owner_ids: [8, 9] },
+  ] }
+  const args = { ids: [59, 60], owner_ids: [8, 9] }
+  const result = await execute('task_assign', args, batch, { updated: 1, requested: 2, updatedIds: [59] })
+  assert.deepEqual(result.affectedTargets, [{ type: 'task', id: 59, name: '改动任务' }])
+  const noop = await execute('task_assign', args, batch, { updated: 0, requested: 2, updatedIds: [] })
+  assert.deepEqual(noop.affectedTargets, [])
 })
 
 test('action dispatch rejects an omitted mode instead of silently falling back to preview', async () => {

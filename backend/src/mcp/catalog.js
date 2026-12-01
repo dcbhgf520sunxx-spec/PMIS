@@ -261,6 +261,7 @@ const querySchemas = {
       type: 'string',
       enum: ['user', 'task_type', 'bug_type', 'bug_resolution', 'work_order_problem_type', 'supplier'],
     }, '选项类型：user=有效用户，task_type=任务类型，bug_type=BUG类型，bug_resolution=BUG解决方案，work_order_problem_type=工单问题类型，supplier=供应商'),
+    person_scope: described({ type: 'string', enum: ['self'] }, 'self=当前已验签的登录员工，仅用于 user，且不传 keyword'),
     keyword: described({ type: 'string' }, '选项名称关键词；不填写时查询全部有效选项'),
     page: described({ type: 'integer', minimum: 1 }, FIELD_DESCRIPTIONS.page),
     page_size: described({ type: 'integer', minimum: 1, maximum: 100 }, FIELD_DESCRIPTIONS.page_size),
@@ -520,6 +521,12 @@ function queryInputSchema(name) {
           ? ['target_type', 'target_id']
         : undefined,
     additionalProperties: false,
+  }
+  if (name === 'business_options') {
+    schema.allOf = [{
+      if: { required: ['person_scope'] },
+      then: { properties: { option_type: { const: 'user' }, keyword: false } },
+    }]
   }
   if (name === 'business_analyze') {
     schema.oneOf = Object.entries(ANALYSIS_BRANCHES).map(([domain, config]) => ({
@@ -894,7 +901,7 @@ const queryDescriptions = {
   contract_search: '全局搜索所有项目合同；可不传任何参数',
   payment_search: '全局搜索所有项目付款记录；可不传任何参数',
   follow_up_record_list: '查询指定项目、需求或任务的跟进记录，按创建时间倒序返回',
-  business_options: '查询新增、编辑和状态操作所需的有效业务选项；返回可用标识和名称，不返回账号、工号、联系方式或凭据',
+  business_options: '查询新增、编辑和状态操作所需的有效业务选项；人员使用 option_type=user，明确指定本人时另传 person_scope=self。返回可用标识和名称，不返回账号、工号、联系方式或凭据',
   business_analyze: '统计PMIS业务数据；domain 和 metric 必填，二者必须使用当前业务领域支持的组合；可按日期和状态进一步筛选',
   business_period_analysis: '通用日期区间业务分析：sections按需选择统计内容，独立设置流量、计划完成截止、风险和人员关联口径；完整聚合不依赖候选上限，detail_query可继续取同口径完整分页明细。不传sections保持原完整结果',
 }
@@ -1387,13 +1394,19 @@ function actionOutputSchema() {
               description: '批量操作涉及的业务对象标识',
             },
             name: { type: ['string', 'null'], description: '业务对象名称' },
-            current: { type: 'object', additionalProperties: true, description: '操作前业务快照' },
+            code: { type: 'string', description: '有业务编码时返回的显示值，查询仍使用 id' },
+            current: {
+              type: ['object', 'array', 'null'],
+              items: { type: 'object' },
+              description: '操作前业务快照。批量操作为记录数组，尚未创建的目标为 null。',
+            },
           },
           required: ['type'],
           additionalProperties: true,
         },
-        description: '预计或实际影响的业务对象',
+        description: '预览为拟影响对象。执行成功且 affectedTargetsExact 为 true 时，每项为实际写入的单条主业务记录，id 用于查询回读，空数组表示无实际记录变更',
       },
+      affectedTargetsExact: { type: 'boolean', description: '执行成功时为 true，表示 affectedTargets 是实际写入记录清单' },
       resultStatus: {
         type: 'string',
         enum: ['preview', 'success', 'partial_success', 'failed'],

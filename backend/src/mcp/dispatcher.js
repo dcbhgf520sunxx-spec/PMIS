@@ -345,6 +345,10 @@ function validateToolArguments(definition, args) {
   if (Object.keys(fieldErrors).length) {
     throw argumentErrors(fieldErrors, validationMessages.length === 1 ? validationMessages[0] : undefined)
   }
+  if (definition.name === 'business_options' && args.person_scope === 'self') {
+    if (args.option_type !== 'user') throw argumentError('option_type', '查询本人时选项类型必须为 user')
+    if (Object.hasOwn(args, 'keyword')) throw argumentError('keyword', '查询本人时无需提供人员名称关键词')
+  }
   if (definition._meta?.endpointType === 'action') {
     const mode = args.mode
     if (mode === 'execute' && !args.confirmation_id) {
