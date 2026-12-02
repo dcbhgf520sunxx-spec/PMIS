@@ -241,7 +241,7 @@ const querySchemas = {
     }, '附件类型：阶段交付文件、项目合同附件、产品运维合同附件，或需求、项目、任务、BUG、运维工单附件'),
     project_id: withDescription('project_id', idField),
     product_id: withDescription('product_id', idField),
-    business_id: described(idField, '所属关键事项或合同标识'),
+    business_id: described(idField, '所属业务记录标识，例如需求、关键事项或合同的ID'),
     page: withDescription('page', { type: 'integer', minimum: 1 }),
     page_size: withDescription('page_size', { type: 'integer', minimum: 1, maximum: 100 }),
   },
@@ -351,7 +351,7 @@ const actionFields = {
   project_change_priority: ['id', 'priority'],
   project_change_status: ['id', 'status', 'actual_end_date', 'suspend_date', 'suspend_reason', 'close_date', 'close_reason'],
   project_delete: ['id', 'requirement_release'],
-  requirement_create: ['title', 'description', 'requirement_type', 'product_id', 'owner_id', 'submitter_name', 'submitter_dept', 'submit_date', 'start_date', 'expected_end_date'],
+  requirement_create: ['title', 'description', 'requirement_type', 'product_id', 'owner_id', 'submitter_name', 'submitter_dept', 'submit_date', 'start_date', 'expected_end_date', 'attachments'],
   requirement_update: ['id', 'title', 'description', 'requirement_type', 'product_id', 'owner_id', 'submitter_name', 'submitter_dept', 'submit_date', 'start_date', 'expected_end_date'],
   requirement_change_priority: ['id', 'priority'],
   requirement_change_status: ['id', 'status', 'actual_end_date', 'completion_status', 'pause_date', 'pause_reason', 'close_date', 'close_reason'],
@@ -671,7 +671,9 @@ function actionInputSchema(name) {
   properties.stages?.items?.properties && (properties.stages.items.properties.stage_name.maxLength = 100)
   if ('file_url' in properties) properties.file_url = described({ type: 'string', format: 'uri', maxLength: 2000 }, FIELD_DESCRIPTIONS.file_url)
   if ('attachments' in properties) properties.attachments = {
-    type: 'array', minItems: 1, maxItems: 10, description: FIELD_DESCRIPTIONS.attachments,
+    type: 'array', minItems: 1, maxItems: 10, description: name === 'requirement_create'
+      ? '可省略；带附件新增时操作者须为所选需求负责人，可添加1至10个普通业务附件'
+      : FIELD_DESCRIPTIONS.attachments,
     items: {
       type: 'object', properties: {
         file_name: described({ type: 'string', minLength: 1, maxLength: 255 }, '文件名称；不得包含路径'),
@@ -1027,7 +1029,7 @@ const SEARCH_OUTPUT_FIELDS = {
   business_attachment_search: {
     attachment_type: outputField('附件类型代码'), file_id: outputField('附件标识'),
     file_name: outputField('文件名称'), mime_type: outputField('MIME类型'), file_size: outputField('文件大小，字节'),
-    business_id: outputField('所属关键事项或合同标识'), business_name: outputField('所属关键事项或合同名称'),
+    business_id: outputField('所属业务记录标识'), business_name: outputField('所属业务记录名称'),
     parent_name: outputField('所属项目或产品名称'), project_id: outputField('项目标识'), product_id: outputField('产品标识'),
     resource_uri: outputField('MCP资源地址；读取时仍只返回URL元数据'),
     download_url: outputField('绑定当前员工、短时有效的HTTPS下载地址'),
@@ -1424,8 +1426,10 @@ function actionOutputSchema() {
           type: { type: 'string', description: '回查的业务对象类型' },
           productId: { type: 'integer', minimum: 1, description: '所属产品标识；运维合同回查返回' },
           contractId: { type: 'integer', minimum: 1, description: '运维合同标识' },
+          requirementId: { type: 'integer', minimum: 1, description: '新增需求的实际标识' },
           active: { type: 'boolean', description: '回查目标是否有效；删除成功为false' },
-          attachmentCount: { type: 'integer', minimum: 0, description: '运维合同当前有效附件数量' },
+          attachmentCount: { type: 'integer', minimum: 0, description: '回查的当前有效附件数量' },
+          attachmentIds: { type: 'array', items: { type: 'integer', minimum: 1 }, description: '新增需求时实际保存的附件标识' },
         }, required: ['verified', 'type'], additionalProperties: true,
       },
       preview: {
