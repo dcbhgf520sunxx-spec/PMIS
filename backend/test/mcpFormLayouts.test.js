@@ -88,6 +88,34 @@ test('四个父对象已确定的新增分支先展示只读归属，项目阶�
   assert.ok(task['x-sidm-form'].sections[0].fields.includes('requirement_id'))
 })
 
+test('需求新增按原生顺序展示只读优先级和可选附件，编辑分支不接收附件', () => {
+  const tool = getPublicToolDefinition('requirement_manage', 'action')
+  const create = tool.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
+  const update = tool.inputSchema.oneOf.find(item => item.properties.operation.const === 'update')
+  assert.deepEqual(create['x-sidm-form'].sections[0].fields,
+    ['title', 'description', 'requirement_type', 'product_id', 'priority', 'attachments'])
+  assert.deepEqual(create['x-sidm-form'].context.priority, {
+    label: '优先级', readOnly: true, value: 0, valueLabel: '低',
+  })
+  assert.equal(create.properties.priority, undefined)
+  assert.equal(update.properties.attachments, undefined)
+
+  const args = {
+    operation: 'create', mode: 'preview', title: '新增需求', requirement_type: 4, product_id: 1,
+    owner_id: 1, submitter_name: '测试人员', submit_date: '2026-12-02', expected_end_date: '2026-12-09',
+    idempotency_key: 'requirement-form-attachments',
+  }
+  const file = { file_name: '验收.pdf', file_url: 'https://files.example.com/r/fixture', mime_type: 'application/pdf' }
+  assert.doesNotThrow(() => validateToolArguments(tool, args))
+  assert.doesNotThrow(() => validateToolArguments(tool, { ...args, attachments: [file] }))
+  for (const invalid of [
+    { priority: 0 }, { attachments: [] }, { attachments: Array(11).fill(file) },
+    { attachments: [{ ...file, content_base64: 'fixture' }] },
+  ]) {
+    assert.throws(() => validateToolArguments(tool, { ...args, ...invalid }), { code: 'MCP_ARGUMENT_INVALID' })
+  }
+})
+
 test('全部公开 Action 分支都有有效、去重的展示布局，保留现有工单补充字段和未知新增字段', () => {
   let branches = 0
   for (const tool of publicToolCatalog.filter(item => item._meta.endpointType === 'action')) {

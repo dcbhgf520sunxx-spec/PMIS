@@ -20,9 +20,9 @@ const { allowedBugStatuses, validateBugStatusChange } = require('../services/bug
 const { allowedWorkOrderStatuses, resolveWorkOrderResultFields, validateWorkOrderResultFields } = require('../services/workOrderStatusRules')
 const { allowedPlanItemStatuses, validatePlanItemStatusChange, validatePlanItemDeliveryChange } = require('../services/projectStagePlanRules')
 const { normalizePaymentMonth, validateContractStages, validatePaymentAmount } = require('../services/projectContractRules')
-const { validateAttachmentFile } = require('../services/projectContractAttachmentService')
+const { asMultipartFile, validateAttachmentFile } = require('../services/projectContractAttachmentService')
 const { OSS_FILE_ORIGIN } = require('../services/projectContractOssService')
-const { assertBusinessCanAcceptAttachment } = require('../services/businessAttachmentService')
+const { assertBusinessCanAcceptAttachment, listBusinessAttachments, uploadBusinessAttachment } = require('../services/businessAttachmentService')
 const { validateActualBusinessDate } = require('../services/actualBusinessDateRules')
 const { normalizeFollowUpContent, resolveFollowUpTarget } = require('../services/followUpRecordRules')
 const { invokeController } = require('./controllerAdapter')
@@ -142,7 +142,7 @@ function cleanBody(args) {
   const body = { ...args }
   for (const key of [
     'mode', 'confirmation_id', 'idempotency_key', 'id',
-    'attachment_id', 'file_id', 'file_name', 'mime_type', 'file_url', 'files',
+    'attachment_id', 'file_id', 'file_name', 'mime_type', 'file_url', 'files', 'attachments',
   ]) delete body[key]
   return body
 }
@@ -199,7 +199,7 @@ function targetDisplayName(field, value, target) {
 
 async function resolvePreviewField(name, field, value, database, target) {
   if (value === undefined || value === null) return value
-  if (field === 'attachments' && maintenanceContract.handles(name)) return value.map(item => ({ file_name: item.file_name, ...(item.mime_type ? { mime_type: item.mime_type } : {}) }))
+  if (field === 'attachments') return value.map(item => ({ file_name: item.file_name, ...(item.mime_type ? { mime_type: item.mime_type } : {}) }))
   if (field === 'status') return statusPreviewLabels(name)?.[String(value)] || value
   if (PREVIEW_ENUM_LABELS[field]) return PREVIEW_ENUM_LABELS[field][String(value)] || value
   if (PREVIEW_USER_FIELDS.has(field)) return (await previewUserNames(database, [value]))[0]
@@ -1499,9 +1499,41 @@ async function validateActionBusinessRules(name, args, database = db, file) {
   await validateDeleteBlockers(name, args, database)
 }
 
-function fileConfirmationState(file) {
-  if (Array.isArray(file)) return { version: 2, files: file.map(maintenanceContract.fileState) }
-  return { version: 1, size: file.buffer.length, sha256: crypto.createHash('sha256').update(file.buffer).digest('hex') }
+const singleFileState = file => ({ version: 1, size: file.buffer.length, sha256: crypto.createHash('sha256').update(file.buffer).digest('hex') })
+const fileConfirmationState = file => Array.isArray(file)
+  ? { version: 2, files: file.map(singleFileState) }
+  : singleFileState(file)
+
+async function prepareConfirmedAttachments(attachments, ticket) {
+  const preview = typeof ticket?.preview === 'string' ? JSON.parse(ticket.preview) : ticket?.preview
+  const baseline = preview?._fileState
+  if (ticket && (baseline?.version !== 2 || !Array.isArray(baseline.files) || baseline.files.length !== attachments.length)) {
+    const error = businessValidationError('attachments', '确认号缺少附件内容校验依据，请重新预览')
+    error.code = 'MCP_CONFIRMATION_ARGUMENTS_CHANGED'
+    throw error
+  }
+  const files = []
+  for (const [index, attachment] of attachments.entries()) {
+    let file
+    try {
+      file = await buildFileFromUrl(attachment)
+      validateAttachmentFile(file)
+    } catch (error) {
+      const field = Object.keys(error.fieldErrors || {})[0] || (/文件名/.test(error.message) ? 'file_name' : 'file_url')
+      throw businessValidationError(`attachments.${index}.${field}`, error.message)
+    }
+    if (ticket) {
+      const state = singleFileState(file)
+      const saved = baseline.files[index]
+      if (state.size !== saved?.size || state.sha256 !== saved?.sha256) {
+        const error = businessValidationError(`attachments.${index}.file_url`, '文件内容与已确认版本不一致')
+        error.code = 'MCP_DATA_CHANGED'
+        throw error
+      }
+    }
+    files.push(file)
+  }
+  return files
 }
 
 async function lockActionTargets(name, args, database) {
@@ -1537,7 +1569,13 @@ async function lockActionTargets(name, args, database) {
 }
 
 async function prepareUploadFile(name, args, ticket) {
-  if (name === 'product_maintenance_contract_create') return maintenanceContract.prepareFiles(args, ticket, buildFileFromUrl)
+  if (name === 'product_maintenance_contract_create') {
+    if (!Array.isArray(args.attachments) || args.attachments.length < 1 || args.attachments.length > 10) {
+      throw businessValidationError('attachments', '新增合同须提供1至10个附件')
+    }
+    return prepareConfirmedAttachments(args.attachments, ticket)
+  }
+  if (name === 'requirement_create' && args.attachments?.length) return prepareConfirmedAttachments(args.attachments, ticket)
   if (!name.endsWith('_upload')) return undefined
   const preview = typeof ticket?.preview === 'string' ? JSON.parse(ticket.preview) : ticket?.preview
   const baseline = preview?._fileState
@@ -1645,6 +1683,10 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
   }
   const mode = args.mode
   if (!['preview', 'execute'].includes(mode)) throw businessValidationError('mode', 'mode必须是preview或execute')
+  const createWithRequirementAttachments = name === 'requirement_create' && Boolean(args.attachments?.length)
+  if (createWithRequirementAttachments && Number(args.owner_id) !== Number(context.user.id)) {
+    throw ownershipError('带附件新增需求时，当前员工须为所选需求负责人')
+  }
   if (name === 'business_attachment_upload' || name === 'business_attachment_delete') {
     const menuByType = {
       requirement: '/requirements', project: '/projects', task: '/tasks', bug: '/bugs', work_order: '/work-orders',
@@ -1665,7 +1707,7 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
     assertActionTargetOwnership(target, context, mode, name, update.preparedArgs)
     return { ...update, target }
   }
-  const riskLevel = highRiskPattern.test(name) ? 'high' : 'medium'
+  const riskLevel = highRiskPattern.test(name) || createWithRequirementAttachments ? 'high' : 'medium'
   const riskReason = riskLevel === 'high'
     ? '该操作会删除、变更状态或优先级、调整顺序、处理金额、批量处理或变更文件'
     : '该操作会新增或修改PMIS业务数据'
@@ -1700,6 +1742,7 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
     }
   }
   let handlerStarted = false
+  let requirementAttachmentWriteStarted = false
   try {
     const outcome = await runTransaction(async () => {
       let ticket
@@ -1722,6 +1765,15 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
           const input = await buildInput(preparedArgs, file)
           handlerStarted = true
           const data = unwrapEnvelope(await invokeController(handler, context, input))
+          if (createWithRequirementAttachments) {
+            const requirementId = executionReceiptTarget('requirement', data.id, preparedArgs.title).id
+            for (const attachment of file) {
+              requirementAttachmentWriteStarted = true
+              await uploadBusinessAttachment('requirement', requirementId, asMultipartFile(attachment), context.user.id, {
+                transactionConnection: database,
+              })
+            }
+          }
           const verification = await verifyActionResult(name, preparedArgs, database, data)
           const affectedTargets = executionReceiptTargets(name, preparedArgs, currentTarget, data, verification)
           const resultTarget = maintenanceContract.handles(name)
@@ -1768,7 +1820,7 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
     const externalEffect = handlerStarted && (name.endsWith('_upload')
       || ['product_maintenance_contract_create', 'product_maintenance_contract_attachment_delete'].includes(name)
       || ['contract_delete', 'contract_attachment_delete', 'stage_delivery_delete'].includes(name))
-    if (error.transactionOutcomeUnknown || externalEffect) {
+    if (error.transactionOutcomeUnknown || externalEffect || requirementAttachmentWriteStarted) {
       const uncertain = new Error('操作结果无法完全确认，可能已发生数据库提交或外部文件变更；请先查询业务结果及审计记录，不要直接重试')
       uncertain.code = 'MCP_EXECUTION_OUTCOME_UNKNOWN'
       uncertain.cause = error
@@ -1780,6 +1832,18 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
 
 async function verifyActionResult(name, args, database = db, data) {
   if (maintenanceContract.handles(name)) return maintenanceContract.verify(name, args, database, data)
+  if (name === 'requirement_create' && args.attachments?.length) {
+    const requirementId = Number(data.id)
+    const row = await database.prepare('SELECT id FROM pms_requirement WHERE id=? AND is_deleted=0').get(requirementId)
+    const attachments = await listBusinessAttachments(database, 'requirement', requirementId)
+    if (!row || attachments.length !== (args.attachments?.length ?? 0)) {
+      const error = new Error('需求或附件保存后回查不一致')
+      error.code = 'MCP_RESULT_VERIFICATION_FAILED'
+      throw error
+    }
+    return { verified: true, type: 'requirement', requirementId, active: true,
+      attachmentCount: attachments.length, attachmentIds: attachments.map(attachment => Number(attachment.id)) }
+  }
   if (name !== 'business_attachment_delete') return null
 
   const attachmentId = Number(args.attachment_id)

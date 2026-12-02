@@ -1,22 +1,19 @@
-const crypto = require('node:crypto')
 const controller = require('../controllers/productMaintenanceContractController')
 const { MAINTENANCE_CONTRACT_STATUS_LABELS, deriveContractStatus, validateContractAttachmentCount, validateContractDates } = require('../services/productMaintenanceContractRules')
 const { getShanghaiDateText } = require('../utils/date')
-const { validateAttachmentFile } = require('../services/projectContractAttachmentService')
+const { asMultipartFile } = require('../services/projectContractAttachmentService')
 
 const prefix = 'product_maintenance_contract_'
 const handles = name => name.startsWith(prefix)
 const fields = ['contract_code', 'contract_name', 'supplier_id', 'signed_date', 'service_start_date', 'service_end_date', 'contract_amount', 'remark']
 const body = args => Object.fromEntries(fields.filter(field => args[field] !== undefined).map(field => [field, args[field]]))
-// Native controllers receive multer's latin1 file names and decode them once.
-const nativeFile = file => ({ ...file, originalname: Buffer.from(file.originalname, 'utf8').toString('latin1') })
 const params = args => ({ id: args.product_id, contractId: args.contract_id })
 const actions = {
-  [`${prefix}create`]: [controller.create, (args, files) => ({ params: params(args), body: body(args), files: files.map(nativeFile) })],
+  [`${prefix}create`]: [controller.create, (args, files) => ({ params: params(args), body: body(args), files: files.map(asMultipartFile) })],
   [`${prefix}update`]: [controller.update, args => ({ params: params(args), body: body(args) })],
   [`${prefix}terminate`]: [controller.terminate, args => ({ params: params(args), body: { termination_date: args.termination_date, termination_reason: args.termination_reason } })],
   [`${prefix}delete`]: [controller.remove, args => ({ params: params(args) })],
-  [`${prefix}attachment_upload`]: [controller.uploadAttachment, (args, file) => ({ params: params(args), file: nativeFile(file) })],
+  [`${prefix}attachment_upload`]: [controller.uploadAttachment, (args, file) => ({ params: params(args), file: asMultipartFile(file) })],
   [`${prefix}attachment_delete`]: [controller.deleteAttachment, args => ({ params: { ...params(args), attachmentId: args.attachment_id } })],
 }
 const updateSpec = {
@@ -94,31 +91,6 @@ async function validate(name, args, database, files) {
 async function lock(args, database) {
   return controller.lockMaintenanceContractScope(args.product_id, database)
 }
-const fileState = file => ({ version: 1, size: file.buffer.length, sha256: crypto.createHash('sha256').update(file.buffer).digest('hex') })
-async function prepareFiles(args, ticket, readFile) {
-  if (!Array.isArray(args.attachments) || args.attachments.length < 1 || args.attachments.length > 10) throw invalid('attachments', '新增合同须提供1至10个附件')
-  const preview = typeof ticket?.preview === 'string' ? JSON.parse(ticket.preview) : ticket?.preview
-  const baseline = preview?._fileState
-  if (ticket && (baseline?.version !== 2 || !Array.isArray(baseline.files) || baseline.files.length !== args.attachments?.length)) {
-    throw invalid('attachments', '新增合同确认号缺少附件内容校验依据，请重新预览', 'MCP_CONFIRMATION_ARGUMENTS_CHANGED')
-  }
-  const files = []
-  for (const [index, attachment] of (args.attachments || []).entries()) {
-    let file
-    try { file = await readFile(attachment); validateAttachmentFile(file) }
-    catch (error) {
-      const field = Object.keys(error.fieldErrors || {})[0] || (/文件名/.test(error.message) ? 'file_name' : 'file_url')
-      throw invalid(`attachments.${index}.${field}`, error.message)
-    }
-    if (ticket) {
-      const state = fileState(file)
-      const saved = baseline.files[index]
-      if (state.size !== saved?.size || state.sha256 !== saved?.sha256) throw invalid(`attachments.${index}.file_url`, '文件内容与已确认版本不一致', 'MCP_DATA_CHANGED')
-    }
-    files.push(file)
-  }
-  return files
-}
 async function verify(name, args, database, data) {
   const contractId = name === `${prefix}create` ? data?.id : args.contract_id
   const row = await database.prepare(`SELECT id,is_deleted,contract_code,contract_name,supplier_id,signed_date,service_start_date,service_end_date,contract_amount,remark,termination_date,termination_reason,
@@ -142,4 +114,4 @@ async function verify(name, args, database, data) {
     ...(attachmentId !== undefined ? { attachmentId: Number(attachmentId), attachmentActive: !name.endsWith('_delete') } : {}),
     active: !deleted, attachmentCount: row.attachment_count }
 }
-module.exports = { handles, actions, updateSpec, loadTarget, validate, lock, prepareFiles, verify, fileState }
+module.exports = { handles, actions, updateSpec, loadTarget, validate, lock, verify }

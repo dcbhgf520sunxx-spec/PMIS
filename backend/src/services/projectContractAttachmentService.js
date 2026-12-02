@@ -56,6 +56,11 @@ function normalizeOriginalName(value) {
   return decoded.includes('\uFFFD') ? originalName : decoded
 }
 
+// These handlers expect the latin1 filename representation supplied by multer.
+function asMultipartFile(file) {
+  return { ...file, originalname: Buffer.from(file.originalname, 'utf8').toString('latin1') }
+}
+
 function validateAttachmentFile(file = {}) {
   const originalName = String(file.originalname || '')
   const buffer = Buffer.isBuffer(file.buffer) ? file.buffer : Buffer.alloc(0)
@@ -122,6 +127,7 @@ module.exports = {
   MAX_ATTACHMENT_SIZE,
   PRIVATE_ATTACHMENT_DIR,
   PROJECT_PLAN_DELIVERY_DIR,
+  asMultipartFile,
   normalizeOriginalName,
   removeAttachmentFile,
   resolveAttachmentPath,

@@ -154,7 +154,7 @@ Query 凭据不能调用 Action 入口，Action 凭据也不能调用 Query 入�
 
 详情统一调用 `business_get`，历史统一调用 `business_history`，参数均为 `domain` 和 `target_id`。其中阶段主计划和项目合同的 `target_id` 传项目标识；产品运维合同使用 `domain: "product_maintenance_contract"`，`target_id` 传合同记录标识；服务会按照当前员工菜单权限动态缩减可选 `domain`。人员、任务类型、BUG 类型、BUG 解决方案、工单问题类型和供应商统一调用 `business_options` 查询有效选项，不得猜测名称对应的内部标识；服务会按当前员工菜单权限缩减 `option_type`。统计继续使用 `business_analyze`，其 Schema 会按业务领域给出准确的指标和状态范围，不接受 SQL。
 
-用户要求“把文件给我”“下载附件”或按文件名查找时，优先调用 `business_attachment_search`。该工具统一查询当前员工有权限的项目阶段交付文件、项目合同附件和产品运维合同附件，只返回当前有效文件，并提供文件名称、大小、业务归属、`resource_uri` 和短时 `download_url`。不要只根据业务详情中的 `file_count` 回复用户去系统中查找。附件资源地址包括：
+用户要求“把文件给我”“下载附件”或按文件名查找时，优先调用 `business_attachment_search`。该工具统一查询当前员工有权限的需求、项目、任务、BUG、运维工单的普通附件，以及项目阶段交付文件、项目合同附件和产品运维合同附件。查询返回有效文件的名称、大小、业务归属、`resource_uri` 和短时 `download_url`。
 
 Action MCP 在菜单和按钮权限之外还校验业务维护资格，在 `preview` 和 `execute` 两个阶段分别校验。产品、项目、需求、任务、BUG、运维工单六类主单据的普通 `update/delete`，允许当前负责人或该单据自身的创建人操作；创建人仅从数据库 `creator_id` 读取，不接受调用方指定或修改。仅凭创建人身份不能通过普通编辑修改负责人、指派人或跟进人，也不获得状态变更、指派、优先级、排序、子项或附件操作权限。普通主单据新增不要求已有负责人关系；跟进记录保留原有可见范围及操作权限规则，不新增创建人限制。
 
@@ -164,6 +164,7 @@ Action MCP 在菜单和按钮权限之外还校验业务维护资格，在 `prev
 pmis://projects/{projectId}/contract/attachments/{attachmentId}
 pmis://projects/{projectId}/stage-plan/items/{itemId}/files/{fileId}
 pmis://products/{productId}/maintenance-contracts/{contractId}/attachments/{attachmentId}
+pmis://requirements/{requirementId}/attachments/{attachmentId}
 ```
 
 MCP Resource 和查询工具都只返回文件元数据与 URL，不返回文件二进制、Base64 或富文本内联图片内容。`download_url` 绑定当前员工与单个资源，短时过期；下载时重新检查员工启用状态、当前菜单权限和文件有效性，再跳转到新生成的 OSS 签名地址。
@@ -249,6 +250,14 @@ MCP 按该分支真实输入 Schema 投影布局。原生专用插槽、不可�
 用已选业务参数中的 `lookup.targetField` 构造查询的 `target_id`。有 `listKey` 时在对应列表里按归属字段的 ID 匹配，无 `listKey` 时在详情本身校验 ID。按 `idKey` 和 `labelKey` 分别读取标识与名称，显示名称并保留原 ID；缺失或匹配失败时先确定归属再打开可提交表单。更换父对象需要重新选择并生成表单，已有预览需重新确认。项目阶段和合同付款阶段分别从各自的查询结果中选取。
 
 `task_manage/create` 的 `source_type` 是可编辑的关联类型。项目任务填写 `project_id`，需求任务填写 `requirement_id`，日常任务不提交这两个字段。优先级跟随原生布局，排在“基本信息”的任务类型之后。`context.priority` 提供固定值 `value: 0`、`valueLabel: '低'` 和 `readOnly: true`。只含展示值的字段由客户端渲染，不作为 Action 参数提交。项目合同新增的 `stages` 明细按 `stage_name`、`planned_amount` 填写，已有阶段的 `id` 用于编辑。
+
+### 新增需求及附件
+
+`requirement_manage/create` 在“基本信息”中依次展示所属产品、只读优先级「低」和附件。优先级取 `context.priority`，不提交 `priority`。无附件时省略 `attachments`，带附件时提交 1～10 项，每项提供 `file_name`、可信 `file_url` 及可选 `mime_type`，沿用普通业务附件的类型校验和单个 20 MB 上限，并受 MCP 下载大小配置约束。操作员工须拥有需求菜单权限。带附件创建时，当前员工还须是表单所选的需求负责人。
+
+一次确认绑定原参数和各附件的内容摘要。执行时重新下载和校验全部附件，再将需求、附件记录和新增历史放在同一数据库事务中提交。下载、文件校验或存储失败时，数据库不会留下只创建需求或只保存部分附件的结果。外部文件写入已开始时，如随后失败则返回 `MCP_EXECUTION_OUTCOME_UNKNOWN`。先回读确认结果，不能重放原确认号。
+
+成功后使用 `affectedTargets` 中的需求 ID 调用 `business_get(domain="requirement", target_id=需求ID)`。带附件的回执还提供 `verification.requirementId`、`attachmentCount` 和 `attachmentIds`。用现有 `business_attachment_search(attachment_type="requirement_attachment", business_id=需求ID)` 分别核对附件 ID、文件名和大小。
 
 ## 产品运维合同
 
