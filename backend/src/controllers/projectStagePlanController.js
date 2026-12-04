@@ -167,6 +167,8 @@ async function loadTemplate(templateId) {
   return { ...template, stages: stages.map((stage) => ({ ...stage, items: itemsByStage.get(String(stage.id)) || [] })) }
 }
 
+exports.loadTemplate = loadTemplate
+
 exports.listTemplates = async (req, res) => {
   try {
     const project = await findProject(req.params.projectId)
@@ -213,11 +215,13 @@ exports.applyTemplate = async (req, res) => {
         throw error
       }
       let itemCount = 0
+      const stageIds = []
       let firstStageId
       for (const stage of application) {
         const stageResult = await tx.prepare(`INSERT INTO pms_project_plan_stage
           (project_id,name,description,sort_order,creator_id,updater_id)
           VALUES(?,?,?,?,?,?)`).run(project.id, stage.name, stage.description, stage.sortOrder, req.user.id, req.user.id)
+        stageIds.push(stageResult.lastInsertRowid)
         if (!firstStageId) firstStageId = stageResult.lastInsertRowid
         for (const item of stage.items) {
           await tx.prepare(`INSERT INTO pms_project_plan_item
@@ -228,7 +232,7 @@ exports.applyTemplate = async (req, res) => {
         }
       }
       await tx.writeLog(req.user.id, '套用阶段模板', '项目阶段主计划', firstStageId, 'template_id', null, template.id, req.ip, template.name)
-      return { stage_count: application.length, item_count: itemCount }
+      return { stage_count: application.length, item_count: itemCount, stage_ids: stageIds }
     })
     ok(res, result)
   } catch (error) {

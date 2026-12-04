@@ -52,6 +52,7 @@ test('isolated PostgreSQL resource concurrency invariants', { skip: process.env.
         source_type INTEGER, project_id BIGINT, requirement_id BIGINT, creator_id BIGINT, updater_id BIGINT, updated_at TIMESTAMP DEFAULT NOW(), is_deleted INTEGER DEFAULT 0);
       CREATE TABLE pms_task_owner (task_id BIGINT, user_id BIGINT, sort_order INTEGER);
       CREATE TABLE pms_bug (id BIGINT PRIMARY KEY, title TEXT, assignee_id BIGINT, status INTEGER DEFAULT 0, source_type INTEGER,
+        resolved_date DATE, closed_date DATE, resolution_id BIGINT, activation_reason TEXT,
         project_id BIGINT, requirement_id BIGINT, creator_id BIGINT, updater_id BIGINT, updated_at TIMESTAMP DEFAULT NOW(), is_deleted INTEGER DEFAULT 0);
       CREATE TABLE pms_project_plan_stage (id BIGINT PRIMARY KEY, project_id BIGINT, name TEXT, sort_order INTEGER,
         updater_id BIGINT, updated_at TIMESTAMP DEFAULT NOW(), is_deleted INTEGER DEFAULT 0);
@@ -93,6 +94,25 @@ test('isolated PostgreSQL resource concurrency invariants', { skip: process.env.
       const history = (await isolated.query('SELECT action,user_id FROM pms_op_log WHERE target_id=20')).rows
       assert.deepEqual(history.map((row) => row.action).sort(), ['删除', '编辑'])
       assert.ok(history.every((row) => Number(row.user_id) === 8))
+    })
+
+    await t.test('batch BUG close rolls back records and history when the stored closing date differs from confirmation', async () => {
+      await isolated.query(`
+        INSERT INTO pms_bug(id,title,assignee_id,status) VALUES(30,'待关闭甲',8,1),(31,'待关闭乙',8,1);
+        CREATE FUNCTION substitute_closing_date() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN NEW.closed_date := DATE '2000-01-01'; RETURN NEW; END $$;
+        CREATE TRIGGER substitute_closing_date BEFORE UPDATE ON pms_bug FOR EACH ROW WHEN (OLD.id=31)
+          EXECUTE FUNCTION substitute_closing_date()
+      `)
+      const args = { mode: 'preview', ids: [30, 31], status: 2, closed_date: '2000-01-02' }
+      const preview = await dispatchActionTool('bug_batch_change_status', args, context)
+      await assert.rejects(dispatchActionTool('bug_batch_change_status', preview.executeArguments, context),
+        { code: 'MCP_RESULT_VERIFICATION_FAILED' })
+      await assert.rejects(dispatchActionTool('bug_batch_change_status', preview.executeArguments, context),
+        { code: 'MCP_CONFIRMATION_ALREADY_USED' })
+      const affected = await isolated.query('SELECT status,closed_date FROM pms_bug WHERE id IN (30,31) ORDER BY id')
+      assert.deepEqual(affected.rows, [{ status: 1, closed_date: null }, { status: 1, closed_date: null }])
+      assert.equal((await isolated.query("SELECT id FROM pms_op_log WHERE module='BUG' AND target_id IN (30,31)")).rowCount, 0)
     })
 
     await t.test('two HTTP payments serialize on their shared stage and cannot exceed its amount', async () => {

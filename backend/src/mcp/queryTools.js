@@ -794,6 +794,10 @@ function unwrapEnvelope(envelope) {
 }
 
 async function dispatchQueryTool(name, args, context, dependencies = {}) {
+  if (name === 'stage_plan_templates') {
+    const templates = unwrapEnvelope(await invokeController(stagePlan.listTemplates, context, { params: { projectId: args.project_id } }))
+    return normalizeMcpQueryContent({ templates })
+  }
   if (name === 'business_completion_analysis') return require('../services/mcpCompletionAnalysisService').analyzeBusinessCompletion(args, context, dependencies.database, dependencies.now)
   if (name === 'sidm_standard_ontology_query') return require('./ontologyQuery').queryOntology(args, context)
   if (name === 'business_period_analysis') {

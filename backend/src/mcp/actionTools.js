@@ -18,6 +18,7 @@ const { allowedRequirementStatuses, validateRequirementStatusChange, requirement
 const { allowedTaskStatuses, validateTaskStatusChange, canCompleteParent, canLeaveCompletedSubtask, validateSubtaskParent } = require('../services/taskRules')
 const { allowedBugStatuses, validateBugStatusChange } = require('../services/bugRules')
 const { allowedWorkOrderStatuses, resolveWorkOrderResultFields, validateWorkOrderResultFields } = require('../services/workOrderStatusRules')
+const { buildTemplateApplication } = require('../services/projectPlanTemplateRules')
 const { allowedPlanItemStatuses, validatePlanItemStatusChange, validatePlanItemDeliveryChange } = require('../services/projectStagePlanRules')
 const { normalizePaymentMonth, validateContractStages, validatePaymentAmount } = require('../services/projectContractRules')
 const { asMultipartFile, validateAttachmentFile } = require('../services/projectContractAttachmentService')
@@ -27,9 +28,9 @@ const { validateActualBusinessDate } = require('../services/actualBusinessDateRu
 const { normalizeFollowUpContent, resolveFollowUpTarget } = require('../services/followUpRecordRules')
 const { invokeController } = require('./controllerAdapter')
 const { unwrapEnvelope } = require('./queryTools')
-const { getCommandDefinition } = require('./catalog')
+const { BATCH_ACTIONS, getCommandDefinition } = require('./catalog')
 
-const highRiskPattern = /(delete|terminate|change_status|change_priority|reorder|adjust|payment|assign|upload|batch)/
+const highRiskPattern = /(delete|terminate|change_status|change_priority|reorder|adjust|payment|assign|upload|batch|apply_template)/
 const ACTUAL_DATE_FIELDS = {
   actual_end_date: '实际完成时间',
   resolved_date: '修复时间',
@@ -407,6 +408,10 @@ async function prepareActionUpdate(name, args, database, mergeArguments, lock = 
 }
 
 function updateConfirmationState(name, args, current, target) {
+  if (BATCH_ACTIONS[name] || name === 'stage_apply_template') return {
+    version: 1,
+    targets: ticketService.hashActionArguments({ rows: target.current, template: target.template }),
+  }
   if (name === 'product_maintenance_contract_create') return { version: 1,
     predecessor: ticketService.hashActionArguments({ id: target?.current?.previous_contract_id ?? null, end: target?.predecessor?.effective_end_date ?? null }) }
   if (!UPDATE_SPECS[name]) return undefined
@@ -418,6 +423,15 @@ function updateConfirmationState(name, args, current, target) {
 }
 
 function assertUpdateConfirmation(name, args, current, ticket, target) {
+  if (BATCH_ACTIONS[name] || name === 'stage_apply_template') {
+    const preview = typeof ticket?.preview === 'string' ? JSON.parse(ticket.preview) : ticket?.preview
+    if (preview?._executionState?.targets !== updateConfirmationState(name, args, current, target).targets) {
+      const error = new Error('操作对象或模板在预览后已变化，请重新查询并确认')
+      error.code = 'MCP_DATA_CHANGED'
+      throw error
+    }
+    return
+  }
   if (name === 'product_maintenance_contract_create') {
     const preview = typeof ticket.preview === 'string' ? JSON.parse(ticket.preview) : ticket.preview
     const now = updateConfirmationState(name, args, current, target)
@@ -624,15 +638,15 @@ async function loadMainTargetSnapshot(name, args, database) {
   if (name === `${type}_create`) {
     return { type, id: null, name: args.name || args.title || args.problem_desc || null, current: null }
   }
-  const targetIds = name === `${type}_assign` ? args.ids : null
+  const targetIds = name === `${type}_assign` || BATCH_ACTIONS[name] ? args.ids : null
   if (Array.isArray(targetIds)) {
     const ids = [...new Set(targetIds.map(Number))]
-    if (ids.some((value) => !Number.isInteger(value) || value <= 0)) {
+    if (ids.some((value) => !Number.isSafeInteger(value) || value <= 0) || BATCH_ACTIONS[name] && (ids.length < 2 || ids.length > 100 || ids.length !== targetIds.length)) {
       throw businessValidationError('ids', `${label}标识不合法：必须全部是正整数`)
     }
     const rows = ids.length
       ? await database.prepare(`SELECT id, ${spec.nameColumn} name, ${mainTargetCurrentSelect(type, spec)}
-        FROM ${spec.table} WHERE id IN (${ids.map(() => '?').join(',')}) AND is_deleted = 0`).all(...ids)
+        FROM ${spec.table} WHERE id IN (${ids.map(() => '?').join(',')}) AND is_deleted = 0 ORDER BY id`).all(...ids)
       : []
     if (rows.length !== ids.length) throw businessValidationError('ids', `部分${label}不存在或已删除`)
     return {
@@ -769,6 +783,36 @@ async function loadActionTargetSnapshot(name, args, database = db) {
   const reorder = await loadReorderTargetSnapshot(name, args, database)
   if (reorder) return reorder
 
+  if (name === 'stage_apply_template') {
+    const project = await loadActionTargetSnapshot('stage_create', args, database)
+    const existing = await database.prepare('SELECT id FROM pms_project_plan_stage WHERE project_id=? AND is_deleted=0 LIMIT 1').get(args.project_id)
+    if (existing) throw businessValidationError('project_id', '阶段主计划已有内容，不能套用模板')
+    const template = await stage.loadTemplate(args.template_id)
+    if (!template) throw businessValidationError('template_id', '阶段主计划模板不存在或已停用')
+    const overrides = new Map()
+    for (const row of args.item_overrides || []) {
+      const itemId = String(row.template_item_id)
+      if (overrides.has(itemId) || !row.owner_id && !row.original_due_date) {
+        throw businessValidationError('item_overrides', '关键事项调整不能重复或为空')
+      }
+      overrides.set(itemId, row)
+    }
+    const config = template.stages.map(templateStage => ({
+      template_stage_id: templateStage.id,
+      items: templateStage.items.map(item => {
+        const changes = overrides.get(String(item.id))
+        overrides.delete(String(item.id))
+        return { template_item_id: item.id, owner_id: changes?.owner_id || args.owner_id,
+          due_date: changes?.original_due_date || args.original_due_date }
+      }),
+    }))
+    if (overrides.size) throw businessValidationError('item_overrides', '部分关键事项不在本次所选模板中')
+    let application
+    try { application = buildTemplateApplication(template, config) }
+    catch (error) { throw businessValidationError('template_id', error.message) }
+    await validateRelatedUsers({ owner_ids: [...new Set(application.flatMap(row => row.items.map(item => item.ownerId)))] }, database)
+    return { ...project, template, config, application }
+  }
   if (name === 'stage_create') {
     return loadOneTarget(database, {
       sql: 'SELECT id, name, status, owner_id FROM pms_project WHERE id = ? AND is_deleted = 0',
@@ -932,7 +976,7 @@ function assertActionTargetOwnership(target, context, mode, actionName, args = {
   // Only ordinary main-record maintenance accepts its persisted creator.
   // Attachments and child creation can share this target but retain owner-only checks.
   const allowCreator = Object.hasOwn(MAIN_TARGETS, target.type)
-    && [`${target.type}_update`, `${target.type}_delete`].includes(actionName)
+    && [`${target.type}_update`, `${target.type}_delete`].includes(BATCH_ACTIONS[actionName] || actionName)
   const unauthorized = rows.filter((row) => !responsibleUserIds(target.type, row).includes(userId)
     && !(allowCreator && Number(row.creator_id) > 0 && Number(row.creator_id) === userId))
   if (!unauthorized.length) {
@@ -958,6 +1002,7 @@ function assertActionTargetOwnership(target, context, mode, actionName, args = {
 }
 
 const actions = {
+  stage_apply_template: [stage.applyTemplate, (args) => ({ params: { projectId: args.project_id, templateId: args.template_id }, body: { stages: args.stages } })],
   ...maintenanceContract.actions,
   product_create: [product.create, (a) => ({ body: cleanBody(a) })],
   product_update: [product.update, (a) => ({ params: { id: id(a) }, body: cleanBody(a) })],
@@ -1541,7 +1586,7 @@ async function lockActionTargets(name, args, database) {
   // Lock parents before children; re-read snapshots in a separate statement after
   // waiting, so relationship subqueries cannot authorize using a stale snapshot.
   let type = mainTargetType(name)
-  let ids = name.endsWith('_assign') ? args.ids : [name === 'task_create_subtask' ? args.parent_id : args.id]
+  let ids = name.endsWith('_assign') || BATCH_ACTIONS[name] ? args.ids : [name === 'task_create_subtask' ? args.parent_id : args.id]
   if (name.startsWith('business_attachment_')) { type = args.business_type; ids = [args.business_id] }
   if (type && MAIN_TARGETS[type]) {
     if (name === `${type}_create`) return
@@ -1622,11 +1667,12 @@ const CHILD_WRITE_TYPES = {
 }
 
 function executionReceiptTargets(name, args, target, data, verification) {
-  if (name.endsWith('_assign')) {
+  if (name === 'stage_apply_template') return verification.stages.map(row => executionReceiptTarget('stage', row.id, row.name))
+  if (name.endsWith('_assign') || BATCH_ACTIONS[name]) {
     const records = new Map(target.current.map(row => [Number(row.id), row]))
     const ids = Array.isArray(data?.updatedIds) ? data.updatedIds.map(Number) : null
     if (!ids || ids.length !== data.updated || new Set(ids).size !== ids.length || ids.some(id => !records.has(id))) {
-      const error = new Error('批量指派实际写入的记录范围校验失败')
+      const error = new Error('批量操作实际写入的记录范围校验失败')
       error.code = 'MCP_RESULT_VERIFICATION_FAILED'
       throw error
     }
@@ -1672,7 +1718,8 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
   const runTransaction = dependencies.runTransaction || db.withTransaction
   const runSavepoint = dependencies.runSavepoint || db.transaction
   const buildDisplay = dependencies.resolvePreviewDisplay || resolvePreviewDisplay
-  const definition = actionDefinitions[name]
+  const batch = BATCH_ACTIONS[name]
+  const definition = actionDefinitions[batch || name]
   if (!definition) {
     const error = new Error('操作工具不存在或当前账号无权限')
     error.code = 'MCP_TOOL_NOT_FOUND'
@@ -1701,10 +1748,23 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
   validateActionActualDates(args)
   const prepare = async (lock = false, file) => {
     const update = await prepareActionUpdate(name, args, database, mergeArguments, lock)
-    await validateStatus(name, update.preparedArgs, database)
-    await validateBusinessRules(name, update.preparedArgs, database, file)
+    if (!batch) {
+      await validateStatus(name, update.preparedArgs, database)
+      await validateBusinessRules(name, update.preparedArgs, database, file)
+    }
     const target = await loadTarget(name, update.preparedArgs, database)
     assertActionTargetOwnership(target, context, mode, name, update.preparedArgs)
+    if (batch) {
+      if (batch.endsWith('_change_status') && new Set(target.current.map(row => Number(row.status))).size !== 1) {
+        throw businessValidationError('ids', '批量状态变更需要所有单据当前状态相同')
+      }
+      const { ids, ...fields } = update.preparedArgs
+      for (const id of ids) {
+        const item = { ...fields, id }
+        await validateStatus(batch, item, database)
+        await validateBusinessRules(batch, item, database)
+      }
+    }
     return { ...update, target }
   }
   const riskLevel = highRiskPattern.test(name) || createWithRequirementAttachments ? 'high' : 'medium'
@@ -1716,6 +1776,15 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
     const initial = await prepare(false, file)
     const { target } = initial
     const displayChanges = await buildDisplay(name, args, database, target)
+    if (name === 'stage_apply_template') {
+      displayChanges.template_id = target.template.name
+      displayChanges.stages = await Promise.all(target.application.map(async stage => ({
+        '阶段': stage.name, '关键事项': await Promise.all(stage.items.map(async item => ({
+          '事项': item.name, '负责人': await previewName(database, 'SELECT real_name name FROM pms_user WHERE id=?', item.ownerId),
+          '计划完成日期': item.dueDate,
+        }))),
+      })))
+    }
     const preview = {
       tool: name,
       riskLevel,
@@ -1762,9 +1831,24 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
           const { current, preparedArgs, target: currentTarget } = await prepare(true, file)
           assertUpdateConfirmation(name, args, current, ticket, currentTarget)
           const [handler, buildInput] = definition
-          const input = await buildInput(preparedArgs, file)
-          handlerStarted = true
-          const data = unwrapEnvelope(await invokeController(handler, context, input))
+          const invoke = async (values) => {
+            const input = await buildInput(values, file)
+            handlerStarted = true
+            return unwrapEnvelope(await invokeController(handler, context, input))
+          }
+          let data
+          if (batch) {
+            const { ids, ...fields } = preparedArgs
+            const updatedIds = []
+            for (const row of currentTarget.current) {
+              if (batch.endsWith('_change_priority') && Number(row.priority) === Number(fields.priority)) continue
+              await invoke({ ...fields, id: row.id })
+              updatedIds.push(row.id)
+            }
+            data = { updated: updatedIds.length, requested: ids.length, updatedIds }
+          } else {
+            data = await invoke(name === 'stage_apply_template' ? { ...preparedArgs, stages: currentTarget.config } : preparedArgs)
+          }
           if (createWithRequirementAttachments) {
             const requirementId = executionReceiptTarget('requirement', data.id, preparedArgs.title).id
             for (const attachment of file) {
@@ -1774,7 +1858,7 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
               })
             }
           }
-          const verification = await verifyActionResult(name, preparedArgs, database, data)
+          const verification = await verifyActionResult(name, preparedArgs, database, data, currentTarget)
           const affectedTargets = executionReceiptTargets(name, preparedArgs, currentTarget, data, verification)
           const resultTarget = maintenanceContract.handles(name)
             ? { ...currentTarget, id: verification.attachmentId ?? verification.contractId }
@@ -1830,7 +1914,53 @@ async function dispatchActionTool(name, args, context, dependencies = {}) {
   }
 }
 
-async function verifyActionResult(name, args, database = db, data) {
+async function verifyActionResult(name, args, database = db, data, target) {
+  if (name === 'stage_apply_template') {
+    const stages = await database.prepare(`SELECT id,name,description,sort_order FROM pms_project_plan_stage
+      WHERE project_id=? AND is_deleted=0 ORDER BY sort_order,id`).all(args.project_id)
+    const items = await database.prepare(`SELECT i.stage_id,i.name,i.owner_id,i.original_due_date,i.current_due_date,
+      i.requires_delivery_file,i.delivery_requirement,i.remark,i.sort_order
+      FROM pms_project_plan_item i JOIN pms_project_plan_stage s ON s.id=i.stage_id
+      WHERE s.project_id=? AND s.is_deleted=0 AND i.is_deleted=0 ORDER BY s.sort_order,s.id,i.sort_order,i.id`).all(args.project_id)
+    const verified = stages.length === target.application.length && stages.every((row, index) => {
+      const plan = target.application[index]
+      const actual = items.filter(item => String(item.stage_id) === String(row.id))
+      return String(row.id) === String(data.stage_ids[index]) && row.name === plan.name &&
+        row.description === plan.description && row.sort_order === plan.sortOrder &&
+        actual.length === plan.items.length && actual.every((item, i) => {
+          const expected = plan.items[i]
+          return item.name === expected.name && Number(item.owner_id) === expected.ownerId &&
+            item.original_due_date === expected.dueDate && item.current_due_date === expected.dueDate &&
+            item.requires_delivery_file === expected.requiresDeliveryFile && item.delivery_requirement === expected.deliveryRequirement &&
+            item.remark === expected.remark && item.sort_order === expected.sortOrder
+        })
+    })
+    if (!verified) {
+      const error = new Error('套用模板后的阶段及关键事项与预览不一致')
+      error.code = 'MCP_RESULT_VERIFICATION_FAILED'
+      throw error
+    }
+    return { verified: true, type: 'stage_plan', stages: stages.map(({ id, name }) => ({ id, name })), itemCount: items.length }
+  }
+  const batch = BATCH_ACTIONS[name]
+  if (batch) {
+    const { table } = MAIN_TARGETS[mainTargetType(name)]
+    const field = batch.endsWith('_delete') ? 'is_deleted' : batch.endsWith('_change_priority') ? 'priority' : 'status'
+    const expected = field === 'is_deleted' ? 1 : Number(args[field])
+    const schema = field === 'status' ? getCommandDefinition(batch, 'action').inputSchema : null
+    const statusFields = schema?.allOf?.find(rule => rule.if?.properties?.status?.const === expected)?.then.required || []
+    const dateField = statusFields.find(key => schema.properties[key]?.format === 'date')
+    const dateColumn = dateField ? `, ${dateField}::date status_date` : ''
+    const rows = await database.prepare(`SELECT id, ${field} value${dateColumn} FROM ${table}
+      WHERE id IN (${args.ids.map(() => '?').join(',')})`).all(...args.ids)
+    if (rows.length !== args.ids.length || rows.some(row =>
+      row.value == null || Number(row.value) !== expected || (dateField && row.status_date !== args[dateField]))) {
+      const error = new Error('批量操作回读与目标值不一致')
+      error.code = 'MCP_RESULT_VERIFICATION_FAILED'
+      throw error
+    }
+    return { verified: true, type: mainTargetType(name), ids: rows.map(row => row.id), field, value: expected }
+  }
   if (maintenanceContract.handles(name)) return maintenanceContract.verify(name, args, database, data)
   if (name === 'requirement_create' && args.attachments?.length) {
     const requirementId = Number(data.id)
