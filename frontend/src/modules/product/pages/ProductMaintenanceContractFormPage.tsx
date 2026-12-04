@@ -113,7 +113,7 @@ export function ProductMaintenanceContractFormPage() {
       service_start_date: <AdminProFormDatePicker name="serviceStartDate" label="服务开始时间" rules={[{ required: true, message: '请选择服务开始时间' }]} />,
       service_end_date: <AdminProFormDatePicker name="serviceEndDate" label="服务结束时间" rules={[{ required: true, message: '请选择服务结束时间' }]} />,
       contract_amount: <AdminProFormMoney name="contractAmount" label="合同金额（元）" rules={[{ required: true, message: '请输入合同金额' }, { pattern: amountPattern, message: '请输入最多两位小数的金额' }, { validator: async (_rule: unknown, value: unknown) => { if (Number(value) <= 0) throw new Error('合同金额必须大于0'); } }]} />,
-      remark: <AdminProFormTextArea name="remark" label="备注" className="admin-template-form-page__field is-full" fieldProps={{ rows: 3, maxLength: 1000 }} />,
+      remark: <AdminProFormTextArea name="remark" label="备注" formItemProps={{ className: 'admin-template-form-page__field is-two-columns' }} fieldProps={{ rows: 3, maxLength: 1000 }} />,
       attachments: (
         <AdminFormItem label="合同附件" required validateStatus={attachmentError ? 'error' : undefined} help={attachmentError || undefined} className="admin-template-form-page__field is-full">
           <AdminAttachmentUpload
