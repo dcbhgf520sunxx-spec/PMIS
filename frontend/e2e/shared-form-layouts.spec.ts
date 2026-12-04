@@ -223,6 +223,50 @@ for (const config of nativeForms) {
   });
 }
 
+test('所有单据详情无附件时显示短横线', async ({ page, records }) => {
+  const bugPath = `/bugs/${records.bugId}`;
+  const detailRoutes = [
+    [bugPath, '附件'],
+    [`/requirements/${records.requirementId}`, '附件'],
+    [`/projects/${records.projectId}`, '附件'],
+    [`/tasks/${records.taskId}`, '附件'],
+    [`/work-orders/${records.workOrderId}`, '附件'],
+    [`/projects/${records.projectId}/contract-detail`, '合同附件'],
+    [`/products/${records.productId}/maintenance-contracts/${records.maintenanceId}`, '合同附件'],
+  ];
+
+  for (const [path, label] of detailRoutes) {
+    await test.step(path, async () => {
+      await page.goto(path);
+      const field = page.locator('.admin-detail-meta-list__item').filter({ has: page.getByText(label, { exact: true }) });
+      await expect(field.locator('dd')).toHaveText('-');
+      await expect(field.getByRole('button', { name: '选择文件' })).toHaveCount(0);
+      if (path === bugPath) {
+        await expect(page.locator('.page-shell__body > .ant-spin-nested-loading > .ant-spin-container')).toHaveCSS('opacity', '1');
+        await screenshot(page, 'bug-detail-empty-attachments');
+      }
+    });
+  }
+
+  const attachmentName = '布局验收附件.pdf';
+  const { rows } = await records.db.query(`INSERT INTO pms_business_attachment
+    (business_type, business_id, original_name, mime_type, file_size, storage_key, oss_response)
+    VALUES ('bug', $1, $2, 'application/pdf', 100, $3, '{}') RETURNING id`,
+  [records.bugId, attachmentName, `${records.prefix}-attachment`]);
+  records.track('pms_business_attachment', rows[0].id);
+  await page.goto(bugPath);
+  const attachments = page.getByRole('list', { name: '附件列表' });
+  await expect(attachments.getByRole('button', { name: attachmentName })).toBeVisible();
+  await expect(attachments.getByRole('button', { name: '下载' })).toBeVisible();
+
+  await page.route(`**/api${bugPath}/attachments`, async (route) => {
+    await expect(page.getByLabel('附件加载中')).toBeVisible();
+    await route.fulfill({ json: { code: 503, message: '附件加载失败', data: null } });
+  }, { times: 1 });
+  await page.reload();
+  await expect(page.getByText('附件加载失败', { exact: true })).toBeVisible();
+});
+
 test('任务关联按项目需求日常切换且子任务继承字段禁用', async ({ page, records }) => {
   await openForm(page, `/tasks/${records.taskId}/subtasks/new`, '新增子任务');
   await expect(page.getByLabel('所属主任务')).toHaveValue(records.taskName);

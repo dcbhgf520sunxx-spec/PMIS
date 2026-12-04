@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "v2026.12.04.2",
+      "releasedAt": "2026-12-04",
+      "summary": "统一单据详情的附件空值展示。",
+      "features": [],
+      "improvements": [],
+      "fixes": [
+        "单据详情没有附件时统一显示短横线，附件加载失败时显示错误提示。"
+      ],
+      "security": []
+    },
+    {
       "version": "v2026.12.04.1",
       "releasedAt": "2026-12-04",
       "summary": "调整运维合同表单的备注布局。",

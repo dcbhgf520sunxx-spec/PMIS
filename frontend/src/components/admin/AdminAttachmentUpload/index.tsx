@@ -299,6 +299,8 @@ function AttachmentUpload({
     return Upload.LIST_IGNORE;
   };
 
+  if (readOnly && attachments.length === 0) return <span>-</span>;
+
   return (
     <div className="admin-attachment-upload">
       {!readOnly ? (variant === 'dragger' ? (
