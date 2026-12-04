@@ -15,9 +15,10 @@ test('public MCP catalog exposes completion Query alongside existing tools and p
   const query = filterToolsForContext({ endpointType: 'query', allowedMenuPaths: allMenus })
   const action = filterToolsForContext({ endpointType: 'action', allowedMenuPaths: allMenus })
 
-  assert.equal(query.length, 20)
+  assert.equal(query.length, 21)
   assert.equal(action.length, 24)
   assert.deepEqual(query.map((tool) => tool.name), [
+    'stage_plan_templates',
     'sidm_standard_ontology_query',
     'global_search',
     'business_attachment_search',
@@ -312,7 +313,7 @@ test('generic query domains are reduced to the current employee menu permissions
 
 test('public action metadata describes operation branches and status-specific fields', () => {
   const taskFlow = getToolDefinition('task_flow', 'action').inputSchema
-  assert.deepEqual(taskFlow.properties.operation.enum, ['assign', 'change_status'])
+  assert.deepEqual(taskFlow.properties.operation.enum, ['assign', 'change_status', 'batch_change_status'])
   assert.ok(taskFlow.oneOf.some((branch) => branch.properties.operation.const === 'assign'
     && branch.required.includes('ids')
     && branch.required.includes('owner_ids')))
@@ -321,8 +322,29 @@ test('public action metadata describes operation branches and status-specific fi
     && rule.then.required.includes('actual_end_date')))
 })
 
+test('batch maintenance branches use all IDs and keep state validation and permissions', () => {
+  for (const tool of ['task_flow', 'bug_flow', 'work_order_flow']) {
+    const schema = getToolDefinition(tool, 'action').inputSchema
+    const branch = schema.oneOf.find(item => item.properties.operation.const === 'batch_change_status')
+    const single = schema.oneOf.find(item => item.properties.operation.const === 'change_status')
+    assert.deepEqual(branch.allOf, single.allOf)
+    assert.equal(branch.properties.ids.minItems, 2)
+    assert.equal(branch.properties.ids.uniqueItems, true)
+    assert.ok(branch.required.includes('ids'))
+    assert.equal(branch.properties.id, undefined)
+  }
+  for (const tool of ['task_manage', 'bug_manage', 'work_order_manage']) {
+    const schema = getToolDefinition(tool, 'action').inputSchema
+    assert.ok(schema.oneOf.some(item => item.properties.operation.const === 'batch_delete' && item.required.includes('ids')))
+  }
+  assert.equal(getToolDefinition('task_batch_change_priority', 'action')._meta.permissionCode, 'task_priority_adjust')
+  assert.ok(getToolDefinition('stage_manage', 'action').inputSchema.oneOf.some(item => item.properties.operation.const === 'apply_template' &&
+    ['project_id', 'template_id', 'owner_id', 'original_due_date'].every(field => item.required.includes(field))))
+  assert.ok(!filterToolsForContext({ endpointType: 'query', allowedMenuPaths: new Set(['/bugs']) }).some(item => item.name === 'stage_plan_templates'))
+})
+
 test('every public tool and operation branch has complete metadata', () => {
-  assert.equal(publicToolCatalog.length, 47)
+  assert.equal(publicToolCatalog.length, 48)
   for (const tool of publicToolCatalog) {
     assert.ok(tool.title, `${tool.name}缺少标题`)
     assert.ok(tool.description, `${tool.name}缺少说明`)

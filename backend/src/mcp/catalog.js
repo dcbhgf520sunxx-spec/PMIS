@@ -8,7 +8,7 @@ const QUERY_TOOLS = [
   ['product_search', '/products'], ['product_get', '/products'], ['product_history', '/products'],
   ['product_maintenance_contract_search', '/products'], ['product_maintenance_contract_get', '/products'],
   ['project_search', '/projects'], ['project_get', '/projects'], ['project_history', '/projects'],
-  ['stage_plan_search', '/projects'], ['stage_plan_get', '/projects'], ['stage_plan_history', '/projects'],
+  ['stage_plan_templates', '/projects'], ['stage_plan_search', '/projects'], ['stage_plan_get', '/projects'], ['stage_plan_history', '/projects'],
   ['contract_search', '/projects'], ['contract_get', '/projects'], ['payment_search', '/projects'],
   ['requirement_search', '/requirements'], ['requirement_get', '/requirements'], ['requirement_history', '/requirements'],
   ['task_search', '/tasks'], ['task_get', '/tasks'], ['task_history', '/tasks'],
@@ -26,7 +26,7 @@ const ACTION_TOOLS = [
   ['product_maintenance_contract_delete', '/products'], ['product_maintenance_contract_terminate', '/products'],
   ['product_maintenance_contract_attachment_upload', '/products'], ['product_maintenance_contract_attachment_delete', '/products'],
   ['project_create', '/projects'], ['project_update', '/projects'], ['project_change_priority', '/projects'], ['project_change_status', '/projects'], ['project_delete', '/projects'],
-  ['stage_create', '/projects'], ['stage_update', '/projects'], ['stage_reorder', '/projects'], ['stage_delete', '/projects'],
+  ['stage_apply_template', '/projects'], ['stage_create', '/projects'], ['stage_update', '/projects'], ['stage_reorder', '/projects'], ['stage_delete', '/projects'],
   ['stage_item_create', '/projects'], ['stage_item_batch_create', '/projects'], ['stage_item_update', '/projects'],
   ['stage_item_reorder', '/projects'], ['stage_item_change_status', '/projects'], ['stage_item_adjust', '/projects'], ['stage_item_delete', '/projects'],
   ['contract_create', '/projects'], ['contract_update', '/projects'], ['contract_delete', '/projects'],
@@ -40,6 +40,19 @@ const ACTION_TOOLS = [
   ['follow_up_record_create', null], ['follow_up_record_update', null], ['follow_up_record_delete', null],
   ['business_attachment_upload', null], ['business_attachment_delete', null],
 ]
+const BATCH_ACTIONS = Object.freeze({
+  task_batch_change_status: 'task_change_status',
+  bug_batch_change_status: 'bug_change_status',
+  work_order_batch_change_status: 'work_order_change_status',
+  task_batch_delete: 'task_delete',
+  bug_batch_delete: 'bug_delete',
+  work_order_batch_delete: 'work_order_delete',
+  task_batch_change_priority: 'task_change_priority',
+})
+for (const [name, single] of Object.entries(BATCH_ACTIONS)) {
+  ACTION_TOOLS.push([name, ACTION_TOOLS.find(([command]) => command === single)[1]])
+}
+
 const SOURCE_TARGET_ACTIONS = new Set(['task_create', 'task_update', 'bug_create', 'bug_update'])
 const UPDATE_ACTIONS = new Set(ACTION_TOOLS.map(([name]) => name).filter((name) => name.endsWith('_update')))
 
@@ -339,9 +352,10 @@ const getByIdTools = new Set([
   'requirement_get', 'requirement_history', 'task_get', 'task_history',
   'bug_get', 'bug_history', 'work_order_get', 'work_order_history',
 ])
-const projectIdTools = new Set(['stage_plan_get', 'stage_plan_history', 'contract_get'])
+const projectIdTools = new Set(['stage_plan_get', 'stage_plan_history', 'stage_plan_templates', 'contract_get'])
 
 const actionFields = {
+  stage_apply_template: ['project_id', 'template_id', 'owner_id', 'original_due_date', 'item_overrides'],
   product_create: ['name', 'description', 'owner_id'],
   product_update: ['id', 'name', 'description', 'owner_id'],
   product_change_status: ['id', 'status'],
@@ -408,6 +422,7 @@ const actionFields = {
 }
 
 const actionRequired = {
+  stage_apply_template: ['project_id', 'template_id', 'owner_id', 'original_due_date'],
   product_create: ['name', 'owner_id', 'idempotency_key'],
   product_update: ['id'], product_change_status: ['id', 'status'], product_delete: ['id'],
   project_create: ['name', 'product_id', 'requirement_id', 'owner_id', 'expected_end_date', 'idempotency_key'],
@@ -614,6 +629,13 @@ function queryFieldSchema(toolName, field, fallback) {
 }
 
 function actionInputSchema(name) {
+  if (BATCH_ACTIONS[name]) {
+    const schema = actionInputSchema(BATCH_ACTIONS[name])
+    delete schema.properties.id
+    schema.properties.ids = described({ ...idArrayField, minItems: 2, maxItems: 100, uniqueItems: true }, '同一批次全部目标编号，2至100条')
+    schema.required = schema.required.map(field => field === 'id' ? 'ids' : field)
+    return schema
+  }
   const properties = {
     mode: controlProperties.mode,
     confirmation_id: controlProperties.confirmation_id,
@@ -650,6 +672,19 @@ function actionInputSchema(name) {
       required: ['name', 'owner_id', 'original_due_date'],
       additionalProperties: false,
     },
+  }
+  if (name === 'stage_apply_template') {
+    properties.template_id = described(idField, '先读取 stage_plan_templates，从指定项目可用模板中选择')
+    properties.item_overrides = {
+      type: 'array', maxItems: 100, description: '需单独调整负责人或计划完成日期的模板关键事项',
+      items: { type: 'object', additionalProperties: false, required: ['template_item_id'],
+        properties: {
+          template_item_id: described(idField, '模板关键事项'),
+          owner_id: described(idField, '负责人'),
+          original_due_date: described({ type: 'string', format: 'date' }, '计划完成日期'),
+        },
+      },
+    }
   }
   properties.items?.items?.properties && (properties.items.items.properties.name.maxLength = 200)
   if ('stages' in properties) properties.stages = {
@@ -842,6 +877,7 @@ const actionEntityLabels = {
 }
 
 function actionTitle(name) {
+  if (BATCH_ACTIONS[name]) return `批量${actionTitle(BATCH_ACTIONS[name])}`
   const type = Object.keys(actionEntityLabels).find((prefix) => name.startsWith(`${prefix}_`))
   if (type) {
     const entity = actionEntityLabels[type]
@@ -859,6 +895,7 @@ function actionTitle(name) {
     stage_update: '编辑项目阶段',
     stage_reorder: '调整项目阶段顺序',
     stage_delete: '删除项目阶段',
+    stage_apply_template: '套用阶段主计划模板',
     stage_item_create: '新增关键事项',
     stage_item_batch_create: '批量新增关键事项',
     stage_item_update: '编辑关键事项',
@@ -897,6 +934,7 @@ const queryDescriptions = {
   product_get: '查询产品详情；用户要求获取产品运维合同附件时，使用 business_attachment_search 定位并返回短时下载URL',
   product_maintenance_contract_search: '全局搜索产品运维合同；可不传任何参数，按产品、关键词、供应商、派生状态和签订/服务日期范围筛选；只需产品查询权限。合同变更历史归所属产品，使用 business_history(domain=product,target_id=产品ID)',
   product_maintenance_contract_get: '按合同ID读取产品运维合同及安全附件元数据、资源地址和短时下载URL；状态由服务日期、续签和终止事实派生；allowed_operations只列当前产品负责人可执行操作，历史使用 business_history(domain=product,target_id=产品ID)',
+  stage_plan_templates: '列出指定项目可选择的阶段主计划模板，包括阶段和关键事项，用于套用模板之前的确认',
   stage_plan_get: '查询指定项目的阶段主计划；用户要求获取关键事项交付文件时，使用 business_attachment_search，不要只返回文件数量',
   contract_get: '查询指定项目的合同和付款信息；用户要求获取合同附件时，使用 business_attachment_search 定位并返回短时下载URL',
   stage_plan_search: '全局搜索所有项目的阶段主计划事项；可不传任何参数',
@@ -1222,6 +1260,9 @@ function periodAnalysisOutputSchema() {
 }
 
 function queryOutputSchema(name) {
+  if (name === 'stage_plan_templates') return { type: 'object', description: '项目可选的启用模板及其阶段、关键事项', required: ['templates'], properties: {
+    templates: { type: 'array', description: '可用模板及可确认的阶段与事项内容', items: { type: 'object', additionalProperties: true } },
+  } }
   if (name.endsWith('_search') && name !== 'global_search') return searchOutputSchema(name)
   if (name === 'product_maintenance_contract_get') return {
     type: 'object', description: '产品运维合同详情；变更历史归所属产品，附件仅返回元数据及短时地址',
@@ -1512,7 +1553,7 @@ function baseDefinition([name, menuPath], endpointType) {
     _meta: {
       endpointType,
       menuPath,
-      permissionCode: ACTION_PERMISSION_CODES[name] || null,
+      permissionCode: ACTION_PERMISSION_CODES[BATCH_ACTIONS[name] || name] || null,
       requiresSourceTarget: endpointType === 'action' && SOURCE_TARGET_ACTIONS.has(name),
       requiresChanges: editableFields.length > 0,
       editableFields,
@@ -1528,6 +1569,7 @@ const commandCatalog = [
 ]
 
 const PUBLIC_QUERY_NAMES = [
+  'stage_plan_templates',
   'sidm_standard_ontology_query',
   'global_search',
   'business_attachment_search',
@@ -1568,26 +1610,26 @@ const PUBLIC_ACTION_GROUPS = [
   ['requirement_status', '需求状态变更', { change_status: 'requirement_change_status' }],
   ['requirement_priority', '需求优先级调整', { change_priority: 'requirement_change_priority' }],
   ['task_manage', '任务新增、创建子任务、编辑或删除', {
-    create: 'task_create', create_subtask: 'task_create_subtask', update: 'task_update', delete: 'task_delete',
+    create: 'task_create', create_subtask: 'task_create_subtask', update: 'task_update', delete: 'task_delete', batch_delete: 'task_batch_delete',
   }],
   ['task_flow', '任务指派或状态变更', {
-    assign: 'task_assign', change_status: 'task_change_status',
+    assign: 'task_assign', change_status: 'task_change_status', batch_change_status: 'task_batch_change_status',
   }],
-  ['task_priority', '任务优先级调整', { change_priority: 'task_change_priority' }],
+  ['task_priority', '任务优先级调整', { change_priority: 'task_change_priority', batch_change_priority: 'task_batch_change_priority' }],
   ['bug_manage', 'BUG新增、编辑或删除', {
-    create: 'bug_create', update: 'bug_update', delete: 'bug_delete',
+    create: 'bug_create', update: 'bug_update', delete: 'bug_delete', batch_delete: 'bug_batch_delete',
   }],
   ['bug_flow', 'BUG指派或状态变更', {
-    assign: 'bug_assign', change_status: 'bug_change_status',
+    assign: 'bug_assign', change_status: 'bug_change_status', batch_change_status: 'bug_batch_change_status',
   }],
   ['work_order_manage', '运维工单新增、编辑或删除', {
-    create: 'work_order_create', update: 'work_order_update', delete: 'work_order_delete',
+    create: 'work_order_create', update: 'work_order_update', delete: 'work_order_delete', batch_delete: 'work_order_batch_delete',
   }],
   ['work_order_flow', '运维工单指派或状态变更', {
-    assign: 'work_order_assign', change_status: 'work_order_change_status',
+    assign: 'work_order_assign', change_status: 'work_order_change_status', batch_change_status: 'work_order_batch_change_status',
   }],
   ['stage_manage', '项目阶段新增、编辑、排序或删除', {
-    create: 'stage_create', update: 'stage_update', reorder: 'stage_reorder', delete: 'stage_delete',
+    create: 'stage_create', apply_template: 'stage_apply_template', update: 'stage_update', reorder: 'stage_reorder', delete: 'stage_delete',
   }],
   ['stage_item_manage', '关键事项新增、批量新增、编辑、排序或删除', {
     create: 'stage_item_create', batch_create: 'stage_item_batch_create', update: 'stage_item_update',
@@ -1700,7 +1742,7 @@ function publicActionDefinition([name, title, operations]) {
         const definition = definitions[index]
         return {
           title: definition.title,
-          'x-sidm-form': operationFormLayout(entries[index][1], definition.inputSchema),
+          'x-sidm-form': operationFormLayout(BATCH_ACTIONS[entries[index][1]] || (entries[index][1] === 'stage_apply_template' ? 'stage_create' : entries[index][1]), definition.inputSchema),
           properties: {
             operation: described({ const: operation }, `当前分支固定为 ${operation}`),
             ...Object.fromEntries(Object.entries(definition.inputSchema.properties).map(([field, schema]) => [
@@ -2030,6 +2072,7 @@ function resolvePublicTool(name, args, endpointType) {
 }
 
 module.exports = {
+  BATCH_ACTIONS,
   commandCatalog,
   filterToolsForContext,
   getCommandDefinition,
