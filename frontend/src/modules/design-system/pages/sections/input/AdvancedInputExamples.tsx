@@ -137,6 +137,10 @@ export function AdvancedInputExamples({ richText, setRichText }: AdvancedInputEx
                   }}
                 />
               </div>
+              <div className="design-system-page__input-demo">
+                <h4>只读附件为空</h4>
+                <AdminAttachmentUpload readOnly />
+              </div>
             </div>
           </section>
         </div>

@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
 import {
   AdminAttachmentUpload,
   AdminFormItem,
+  AdminSpin,
   type AdminAttachment,
 } from '../admin';
 import {
@@ -63,17 +64,24 @@ export const BusinessAttachmentField = forwardRef<BusinessAttachmentFieldHandle,
 }, ref) {
   const [attachments, setAttachments] = useState<AdminAttachment[]>([]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const [attachmentLoad, setAttachmentLoad] = useState<{ key: string; failed: boolean }>();
+  const attachmentKey = `${apiPath}/${businessId}`;
 
   useEffect(() => {
     let cancelled = false;
     setAttachments([]);
     setRemovedIds([]);
+    setAttachmentLoad(undefined);
     if (!businessId) return () => { cancelled = true; };
     getBusinessAttachments(apiPath, businessId).then((rows) => {
-      if (!cancelled) setAttachments(rows.map(toAdminAttachment));
+      if (cancelled) return;
+      setAttachments(rows.map(toAdminAttachment));
+      setAttachmentLoad({ key: attachmentKey, failed: false });
+    }).catch(() => {
+      if (!cancelled) setAttachmentLoad({ key: attachmentKey, failed: true });
     });
     return () => { cancelled = true; };
-  }, [apiPath, businessId]);
+  }, [apiPath, attachmentKey, businessId]);
 
   useImperativeHandle(ref, () => ({
     commit: async (targetId: string) => {
@@ -104,6 +112,11 @@ export const BusinessAttachmentField = forwardRef<BusinessAttachmentFieldHandle,
     if (!businessId) return;
     return downloadBusinessAttachment(apiPath, businessId, attachment.id, attachment.name);
   };
+
+  if (readOnly && businessId) {
+    if (attachmentLoad?.key !== attachmentKey) return <AdminSpin size="small" aria-label="附件加载中" />;
+    if (attachmentLoad.failed) return <span>附件加载失败</span>;
+  }
 
   if (readOnly) return (
     <AdminAttachmentUpload

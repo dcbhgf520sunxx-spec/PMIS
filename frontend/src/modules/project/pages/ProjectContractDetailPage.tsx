@@ -168,7 +168,7 @@ export function ProjectContractDetailPage() {
             {
               label: '合同附件',
               wide: true,
-              value: contract.attachments.length ? (
+              value: (
                 <AdminAttachmentUpload
                   readOnly
                   value={contract.attachments.map(toAdminAttachment)}
@@ -184,7 +184,7 @@ export function ProjectContractDetailPage() {
                     }
                   }}
                 />
-              ) : '-',
+              ),
             },
           ]} /> : <AdminEmptyState description="暂未维护项目合同" />}
         </TemplateDetailSection>
