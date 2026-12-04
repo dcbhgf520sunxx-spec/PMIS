@@ -100,8 +100,7 @@ export function FormTemplateDemo() {
             ),
             remark: (
               <AdminProFormTextArea
-                className="admin-template-form-page__field is-full"
-                formItemProps={{ className: 'admin-template-form-page__field is-full' }}
+                formItemProps={{ className: 'admin-template-form-page__field is-two-columns' }}
                 name="remark"
                 label="备注"
                 fieldProps={{ rows: 3 }}

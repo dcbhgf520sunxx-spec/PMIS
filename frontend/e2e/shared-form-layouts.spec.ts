@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 
 const require = createRequire(import.meta.url);
-const evidenceRoot = '/tmp/sidm-form-layout-20261130';
+const evidenceRoot = process.env.SIDM_FORM_LAYOUT_EVIDENCE_ROOT || '/tmp/sidm-form-layout-20261130';
 type Records = {
   db: any;
   prefix: string;
@@ -190,6 +190,15 @@ for (const config of nativeForms) {
         await fullWidth(form.locator('.ant-form-item').filter({ has: page.locator('label', { hasText: /^合同附件$/ }) }));
       }
       if (config.name === '运维合同') {
+        const remark = page.getByRole('textbox', { name: '备注' });
+        const amount = page.getByLabel('合同金额（元）');
+        const firstColumn = (await page.getByRole('textbox', { name: '合同编号' }).boundingBox())!;
+        const secondColumn = (await page.getByRole('textbox', { name: '合同名称' }).boundingBox())!;
+        const remarkBox = (await remark.boundingBox())!;
+        const amountBox = (await amount.boundingBox())!;
+        expect(remarkBox.y).toBeGreaterThan(amountBox.y + amountBox.height);
+        expect(remarkBox.x).toBeCloseTo(firstColumn.x, 0);
+        expect(remarkBox.x + remarkBox.width).toBeCloseTo(secondColumn.x + secondColumn.width, 0);
         await fullWidth(form.locator('.ant-form-item').filter({ has: page.locator('label', { hasText: /^合同附件$/ }) }));
         const reminder = form.locator('.admin-template-form-page__grid > .admin-template-form-page__field').filter({ has: page.locator('.ant-alert') });
         await fullWidth(reminder);
@@ -197,6 +206,19 @@ for (const config of nativeForms) {
         if (index) await expect(page.getByLabel('合同编号')).toBeDisabled();
       }
       if (config.screenshot) await screenshot(page, `${config.screenshot}-${index ? 'edit' : 'create'}`);
+    }
+    if (config.name === '运维合同') {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const remark = page.getByRole('textbox', { name: '备注' });
+      const remarkBox = (await remark.boundingBox())!;
+      const gridBox = (await page.locator('#product-maintenance-contract-form .admin-template-form-page__grid').boundingBox())!;
+      const amountBox = (await page.getByLabel('合同金额（元）').boundingBox())!;
+      expect(remarkBox.y).toBeGreaterThan(amountBox.y + amountBox.height);
+      expect(remarkBox.x).toBeCloseTo(gridBox.x, 0);
+      expect(remarkBox.width).toBeCloseTo(gridBox.width, 0);
+      await remark.fill('布局验收备注');
+      await expect(remark).toHaveValue('布局验收备注');
+      await screenshot(page, 'maintenance-contract-edit-mobile');
     }
   });
 }

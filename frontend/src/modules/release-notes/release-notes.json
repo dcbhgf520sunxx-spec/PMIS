@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "v2026.12.04.1",
+      "releasedAt": "2026-12-04",
+      "summary": "调整运维合同表单的备注布局。",
+      "features": [],
+      "improvements": [
+        "运维合同表单的备注移至合同金额下方，宽屏占两列，单列布局下占满可用宽度。"
+      ],
+      "fixes": [],
+      "security": []
+    },
+    {
       "version": "v2026.12.02.1",
       "releasedAt": "2026-12-02",
       "summary": "补齐智能体新增需求的默认优先级和随单附件。",
