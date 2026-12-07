@@ -13,7 +13,9 @@ const projectContext = {
 }
 const defaultPriorityContext = { priority: { label: '优先级', readOnly: true, value: DEFAULT_PRIORITY, valueLabel: '低' } }
 const operationContexts = {
+  project_create: defaultPriorityContext,
   task_create: defaultPriorityContext,
+  task_create_subtask: defaultPriorityContext,
   requirement_create: defaultPriorityContext,
   stage_create: { project_id: projectContext },
   stage_item_create: {

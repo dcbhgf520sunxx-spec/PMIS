@@ -40,13 +40,28 @@ test('子任务及运维合同只投影该操作支持字段，原生附件和�
     { title: '处理信息', fields: ['owner_ids', 'start_date', 'expected_end_date'] },
   ])
   assert.equal(create.properties.priority, undefined)
-  assert.deepEqual(subtask['x-sidm-form'].sections[0].fields, ['name', 'description', 'parent_id', 'task_type'])
+  assert.deepEqual(subtask['x-sidm-form'].sections[0].fields, ['name', 'description', 'parent_id', 'task_type', 'priority'])
   const contract = getPublicToolDefinition('product_maintenance_contract_manage', 'action')
   const createContract = contract.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
   const editContract = contract.inputSchema.oneOf.find(item => item.properties.operation.const === 'update')
   assert.equal(createContract['x-sidm-form'].sections[0].fields.at(-1), 'attachments')
   assert.equal(editContract['x-sidm-form'].sections[0].fields.includes('attachments'), false)
   assert.equal(createContract['x-sidm-form'].sections[0].fields.includes('_reminder'), false)
+})
+
+test('新增需求、项目、普通任务和子任务均按原生分组展示一次只读低优先级', () => {
+  for (const [tool, operation, after] of [
+    ['requirement_manage', 'create', 'product_id'], ['project_manage', 'create', 'owner_id'],
+    ['task_manage', 'create', 'task_type'], ['task_manage', 'create_subtask', 'task_type'],
+  ]) {
+    const branch = getPublicToolDefinition(tool, 'action').inputSchema.oneOf.find(item => item.properties.operation.const === operation)
+    const { sections, context } = branch['x-sidm-form']
+    const fields = sections.flatMap(section => section.fields)
+    assert.equal(fields[fields.indexOf(after) + 1], 'priority', tool + '/' + operation)
+    assert.equal(fields.filter(name => name === 'priority').length, 1)
+    assert.deepEqual(context.priority, { label: '优先级', readOnly: true, value: 0, valueLabel: '低' })
+    assert.equal(branch.properties.priority, undefined)
+  }
 })
 
 test('四个父对象已确定的新增分支先展示只读归属，项目阶段和合同付款阶段分别查询', () => {

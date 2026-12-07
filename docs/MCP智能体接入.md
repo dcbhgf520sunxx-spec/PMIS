@@ -7,6 +7,8 @@
 - Query：`POST /api/mcp/query`，只提供业务数据查询、统计分析和附件读取。
 - Action：`POST /api/mcp/action`，只提供业务数据操作，所有操作均须先预览再确认执行。
 
+Vertex 的短时附件暂存由独立上传接口处理。提交附件表单时，Vertex 后端以暂存专用凭据向 `POST /api/mcp/attachments/stage` 发送单个已选文件的原始字节，使用 `application/octet-stream`，声明 `Content-Length`，单个文件上限 20 MiB。成功返回 HTTP `201` 和 `file_url`、`expires_at`、`sha256`、`size`。`expires_at` 为 UTC 时间，文件保留 5 分钟。业务参数仍走正常 Action，预检与执行用同一个 `file_url`，且由 SIDM 安全校验并读取；暂存地址过期时重新暂存并预检。暂存不生成业务记录，下载地址只供 SIDM 后端使用。具体部署见 [Vertex 附件暂存](../deploy/README.md#vertex-附件暂存)。
+
 范围包括产品、产品运维合同、项目、阶段主计划、项目合同与付款、需求、任务、BUG、工单及相关业务附件。不提供用户、角色、菜单、权限、基础档案、系统配置或任意 SQL 能力。
 
 MCP 提供真实业务查询、通用统计及授权操作，复用现有业务规则、权限和变更历史；不按某份报告建设专用工具。分析目的、内容取舍和管理建议由智能体提示词决定，Word 等文件的生成排版由文件工具负责。报表和提醒是组合调用的验收案例，不能替代普通查询、详情、历史、附件及 Action 确认链路的独立验收。
@@ -237,7 +239,7 @@ Action 工具通过 `tools/list` 在 `inputSchema.oneOf` 的每个 `operation` �
 
 共享来源为 `shared/sidm-form-layouts.json`：`forms` 定义分组及有序字段列表，`operations` 将内部操作映射到对应布局。产品、项目、需求、任务、BUG、工单、项目合同和产品运维合同的原生新增/编辑页通过 `getSidmFormLayout` 及 `TemplateFormPage.layout/fields` 实际读取这份定义；控件、条件显示、字段宽度、校验、附件保存和付款阶段计算仍由原页面负责，不从布局推断或改写。
 
-MCP 按该分支真实输入 Schema 投影布局。原生专用插槽、不可由当前操作写入的优先级等字段不进入元数据；模式、确认号、幂等键等协议字段不展示。未在分组列出的真实业务补充字段进入“补充信息”，上下文目标标识继续通过原工具定义提供。工单现有 `resolve_date/result_desc` 在 MCP 中作为“处理结果”返回，原生新增/编辑页没有这些输入控件。删除等无可编辑字段的分支可返回空 `sections`。
+MCP 按该分支真实输入 Schema 投影布局。原生专用插槽不进入元数据，固定展示值通过只读上下文声明；模式、确认号、幂等键等协议字段不展示。未在分组列出的真实业务补充字段进入“补充信息”，上下文目标标识继续通过原工具定义提供。工单现有 `resolve_date/result_desc` 在 MCP 中作为“处理结果”返回，原生新增/编辑页没有这些输入控件。删除等无可编辑字段的分支可返回空 `sections`。
 
 状态、指派、排序、跟进和文件操作也提供各自操作布局，但不把 MCP 文件 URL、目标 ID 或排序数组虚构成原生页面已有输入框。这些操作沿用现有弹窗、列表或上传入口。调用方只从当前操作已有的字段集合渲染，保持 Schema 条件、菜单和按钮权限；不得依据布局扩大字段或操作范围。
 
@@ -253,7 +255,7 @@ MCP 按该分支真实输入 Schema 投影布局。原生专用插槽、不可�
 
 用已选业务参数中的 `lookup.targetField` 构造查询的 `target_id`。有 `listKey` 时在对应列表里按归属字段的 ID 匹配，无 `listKey` 时在详情本身校验 ID。按 `idKey` 和 `labelKey` 分别读取标识与名称，显示名称并保留原 ID；缺失或匹配失败时先确定归属再打开可提交表单。更换父对象需要重新选择并生成表单，已有预览需重新确认。项目阶段和合同付款阶段分别从各自的查询结果中选取。
 
-`task_manage/create` 的 `source_type` 是可编辑的关联类型。项目任务填写 `project_id`，需求任务填写 `requirement_id`，日常任务不提交这两个字段。优先级跟随原生布局，排在“基本信息”的任务类型之后。`context.priority` 提供固定值 `value: 0`、`valueLabel: '低'` 和 `readOnly: true`。只含展示值的字段由客户端渲染，不作为 Action 参数提交。项目合同新增的 `stages` 明细按 `stage_name`、`planned_amount` 填写，已有阶段的 `id` 用于编辑。
+`task_manage/create` 的 `source_type` 是可编辑的关联类型。项目任务填写 `project_id`，需求任务填写 `requirement_id`，日常任务不提交这两个字段。普通任务与子任务的优先级排在“基本信息”的任务类型之后，新增项目的优先级排在负责人之后。`context.priority` 提供固定值 `value: 0`、`valueLabel: '低'` 和 `readOnly: true`。只含展示值的字段由客户端渲染，不作为 Action 参数提交。项目合同新增的 `stages` 明细按 `stage_name`、`planned_amount` 填写，已有阶段的 `id` 用于编辑。
 
 ### 新增需求及附件
 
