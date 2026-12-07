@@ -232,6 +232,16 @@ namei -l /opt/pmis/current/frontend/dist/index.html
 
 ## 7. 配置 Nginx
 
+### Vertex 附件暂存
+
+`deploy/vertex-attachment-staging/` 提供独立服务和两段 Nginx 路由。服务以不可登录的系统用户 `sidm-vertex-stage` 运行，仅监听正式 SIDM 主机的 `127.0.0.1:18443`，供现有 Nginx 反向代理访问。以 `sidm-vertex-stage:sidm-vertex-stage` 创建 `/opt/pmis/shared/vertex-attachment-staging`，权限设为 `0700`。服务脚本安装到 `/opt/pmis/vertex-attachment-staging/server.cjs`，由 root 持有，运行环境与 SIDM 后端使用同一 Node 22 安装路径。服务读取 root 持有且权限为 `0600` 的 `/opt/pmis/shared/vertex-attachment-staging.env`。在环境文件中设置 `SIDM_VERTEX_STAGE_DOWNLOAD_ORIGIN` 为现有回环 HTTPS 下载站点的 Origin，例如 `https://sidm-attachments.example.com:8443`，需与 SIDM 附件白名单对应。Node 依赖的服务器专用库路径也可通过环境文件配置。`SIDM_VERTEX_STAGE_TOKEN` 使用独立的 32 字节随机值，以 base64url 编码。通过受保护文件将同一凭据交给 Vertex 后端，勿写入仓库或日志。
+
+在现有 SIDM HTTPS 虚拟主机只加入 `upload.nginx` 的精确 POST 路由。在下载 Origin 对应的回环 HTTPS 虚拟主机用 `download.nginx` 替换旧 `/r/` 转发，保留已配置证书。原 HTTPS 端口仍用于 SIDM，既有下载源白名单继续复用。暂存文件存放 5 分钟，单个上限 20 MiB，累计 400 MiB，最多 100 份及 4 个并行上传。
+
+切换前备份两处网关配置。启动 `sidm-vertex-attachment-staging.service` 并核对仅监听回环地址，执行 `nginx -t` 后平滑重载。用合成文件验证授权上传 `201`、未授权 `401`、仅本机下载 `200` 且摘要一致，以及 SIDM Action 独立预检。回滚时恢复两处配置、校验并重载，再停用暂存进程。证书、原有业务记录及公网防火墙无需调整。
+
+### 通用站点配置
+
 复制配置：
 
 ```bash
