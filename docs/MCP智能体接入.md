@@ -194,7 +194,7 @@ MCP 数据库写操作的业务数据和变更历史在同一连接事务中处�
 
 执行成功时 `affectedTargetsExact=true`，`affectedTargets` 逐条返回本次操作实际写入的主业务记录。每条包含 `type`、`id`、`name`，有业务编码时另返回 `code`。回读使用 `id`。新增子任务返回子任务 ID，批量指派仅返回实际变更的任务、BUG 或工单，同一目标人员导致的无变更记录不计入。没有主业务记录变更时返回空数组。预览阶段仍展示拟操作对象。
 
-工单普通编辑 `work_order_manage.update` 沿用原生编辑表单。实际修复时间 `resolve_date` 和处置结果 `result_desc` 在 `work_order_flow.change_status` 或 `batch_change_status` 选择「已解决」时必填，保存后可查询工单详情核对。
+工单新增和普通编辑 `work_order_manage.create/update` 沿用原生表单字段。实际修复时间 `resolve_date` 和处置结果 `result_desc` 在 `work_order_flow.change_status` 或 `batch_change_status` 选择「已解决」时必填，保存后可查询工单详情核对。
 
 任务、BUG、运维工单状态和删除分别使用 `batch_change_status`、`batch_delete`。任务批量优先级使用 `task_priority.batch_change_priority`，沿用独立按钮权限。`ids` 为 2 至 100 个不同的单据编号。批量状态变更要求当前状态相同，逐条校验允许的状态流转和必填字段。删除沿用单条删除的负责人或创建人资格及业务限制。一张确认票绑定整批目标和参数，写入后回读核对目标值及状态所要求的日期，任一单据执行或回读校验失败时整批回滚。优先级已等于目标值的任务不计入实际写入。
 
@@ -241,7 +241,9 @@ Action 工具通过 `tools/list` 在 `inputSchema.oneOf` 的每个 `operation` �
 
 共享来源为 `shared/sidm-form-layouts.json`：`forms` 定义分组及有序字段列表，`operations` 将内部操作映射到对应布局。产品、项目、需求、任务、BUG、工单、项目合同和产品运维合同的原生新增/编辑页通过 `getSidmFormLayout` 及 `TemplateFormPage.layout/fields` 实际读取这份定义；控件、条件显示、字段宽度、校验、附件保存和付款阶段计算仍由原页面负责，不从布局推断或改写。
 
-MCP 按该分支真实输入 Schema 投影布局。原生专用插槽不进入元数据，固定展示值通过只读上下文声明；模式、确认号、幂等键等协议字段不展示。未在分组列出的真实业务补充字段进入“补充信息”，上下文目标标识继续通过原工具定义提供。工单现有 `resolve_date/result_desc` 在 MCP 中作为“处理结果”返回，原生新增/编辑页没有这些输入控件。删除等无可编辑字段的分支可返回空 `sections`。
+MCP 按该分支真实输入 Schema 投影布局。固定展示值通过只读上下文声明，模式、确认号、幂等键等协议字段不展示。未在分组列出的真实业务补充字段进入“补充信息”，上下文目标标识继续通过原工具定义提供。删除等无可编辑字段的分支可返回空 `sections`。
+
+原生布局声明的附件位置随 `sections[].fields` 返回，字段键为 `attachments`。只有该分支的 `properties` 也声明 `attachments` 时，才可随主单据提交。当前这适用于需求新增（可选）与产品运维合同新增（必填）。其余含此位置的分支沿用相应的独立附件操作及权限、预览确认和文件校验。
 
 状态、指派、排序、跟进和文件操作也提供各自操作布局，但不把 MCP 文件 URL、目标 ID 或排序数组虚构成原生页面已有输入框。这些操作沿用现有弹窗、列表或上传入口。调用方只从当前操作已有的字段集合渲染，保持 Schema 条件、菜单和按钮权限；不得依据布局扩大字段或操作范围。
 
