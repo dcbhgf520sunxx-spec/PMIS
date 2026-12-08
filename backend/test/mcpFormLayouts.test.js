@@ -8,6 +8,17 @@ const { createMcpServer } = require('../src/mcp/createServer')
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js')
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js')
 
+const linkedAttachmentLayouts = [
+  ['project_manage', ['create', 'update'], '基本信息', 'description'],
+  ['requirement_manage', ['update'], '基本信息', 'product_id'],
+  ['task_manage', ['create', 'create_subtask'], '基本信息', 'priority'],
+  ['task_manage', ['update'], '基本信息', 'task_type'],
+  ['bug_manage', ['create', 'update'], '基本信息', 'severity'],
+  ['work_order_manage', ['create', 'update'], '基本信息', 'follower_id'],
+  ['contract_manage', ['create', 'update'], '合同信息', 'remark'],
+  ['product_maintenance_contract_manage', ['update'], '合同信息', 'remark'],
+]
+
 test('产品 create/edit 随公开工具提供原生基本信息顺序，且元数据不会变成业务输入', () => {
   const tool = getPublicToolDefinition('product_manage', 'action')
   for (const operation of ['create', 'update']) {
@@ -36,16 +47,19 @@ test('子任务及运维合同只投影该操作支持字段，原生附件和�
   const create = task.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
   const subtask = task.inputSchema.oneOf.find(item => item.properties.operation.const === 'create_subtask')
   assert.deepEqual(create['x-sidm-form'].sections, [
-    { title: '基本信息', fields: ['name', 'description', 'source_type', 'project_id', 'requirement_id', 'task_type', 'priority'] },
+    { title: '基本信息', fields: ['name', 'description', 'source_type', 'project_id', 'requirement_id', 'task_type', 'priority', 'attachments'] },
     { title: '处理信息', fields: ['owner_ids', 'start_date', 'expected_end_date'] },
   ])
   assert.equal(create.properties.priority, undefined)
-  assert.deepEqual(subtask['x-sidm-form'].sections[0].fields, ['name', 'description', 'parent_id', 'task_type', 'priority'])
+  assert.deepEqual(subtask['x-sidm-form'].sections[0].fields, ['name', 'description', 'parent_id', 'task_type', 'priority', 'attachments'])
   const contract = getPublicToolDefinition('product_maintenance_contract_manage', 'action')
   const createContract = contract.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
   const editContract = contract.inputSchema.oneOf.find(item => item.properties.operation.const === 'update')
   assert.equal(createContract['x-sidm-form'].sections[0].fields.at(-1), 'attachments')
-  assert.equal(editContract['x-sidm-form'].sections[0].fields.includes('attachments'), false)
+  assert.equal(createContract.properties.attachments.type, 'array')
+  assert.ok(createContract.required.includes('attachments'))
+  assert.equal(editContract['x-sidm-form'].sections[0].fields.at(-1), 'attachments')
+  assert.equal(editContract.properties.attachments, undefined)
   assert.equal(createContract['x-sidm-form'].sections[0].fields.includes('_reminder'), false)
 })
 
@@ -131,7 +145,28 @@ test('需求新增按原生顺序展示只读优先级和可选附件，编辑�
   }
 })
 
-test('全部公开 Action 分支都有有效、去重的展示布局，保留现有工单补充字段和未知新增字段', () => {
+test('独立附件随原生布局发布位置，预览和执行均拒绝把它作为主单据参数提交', () => {
+  for (const [name, operations, title, after] of linkedAttachmentLayouts) {
+    const tool = getPublicToolDefinition(name, 'action')
+    for (const operation of operations) {
+      const branch = tool.inputSchema.oneOf.find(item => item.properties.operation.const === operation)
+      const section = branch['x-sidm-form'].sections.find(item => item.title === title)
+      const label = `${name}/${operation}`
+      assert.deepEqual(section.fields.slice(-2), [after, 'attachments'], label)
+      assert.equal(branch.properties.attachments, undefined, label)
+      assert.equal(branch.required.includes('attachments'), false, label)
+      for (const mode of ['preview', 'execute']) {
+        const command = resolvePublicTool(name, { operation, mode, attachments: [] }, 'action')
+        assert.throws(() => validateToolArguments(getCommandDefinition(command.name, 'action'), command.args),
+          error => error.code === 'MCP_ARGUMENT_INVALID' && Object.hasOwn(error.fieldErrors, 'attachments'), label)
+      }
+    }
+  }
+})
+
+test('全部公开 Action 分支都有有效、去重的展示布局，只有支持的操作可声明独立附件位置', () => {
+  const attachmentSlots = new Set(linkedAttachmentLayouts.flatMap(([tool, operations]) =>
+    operations.map(operation => `${tool}/${operation}`)))
   let branches = 0
   for (const tool of publicToolCatalog.filter(item => item._meta.endpointType === 'action')) {
     for (const branch of tool.inputSchema.oneOf) {
@@ -141,15 +176,14 @@ test('全部公开 Action 分支都有有效、去重的展示布局，保留现
       assert.equal(new Set(fields).size, fields.length)
       for (const field of fields) {
         const context = branch['x-sidm-form'].context?.[field]
-        assert.ok(Object.hasOwn(branch.properties, field) || (context?.readOnly && Object.hasOwn(context, 'value')),
-          `${tool.name}.${field} 必须是当前分支参数或只读展示值`)
+        const attachmentSlot = field === 'attachments' && attachmentSlots.has(`${tool.name}/${branch.properties.operation.const}`)
+        assert.ok(Object.hasOwn(branch.properties, field) || (context?.readOnly && Object.hasOwn(context, 'value')) || attachmentSlot,
+          `${tool.name}.${field} 必须是当前分支参数、只读展示值或已支持的独立附件位置`)
         assert.equal(['operation', 'mode', 'confirmation_id', 'idempotency_key'].includes(field), false)
       }
     }
   }
   assert.ok(branches > 0)
-  const workOrder = getPublicToolDefinition('work_order_manage', 'action').inputSchema.oneOf[0]
-  assert.deepEqual(workOrder['x-sidm-form'].sections.find(item => item.title === '处理结果').fields, ['resolve_date', 'result_desc'])
   assert.deepEqual(operationFormLayout('product_create', { properties: { name: {}, owner_id: {}, description: {}, future_field: {} } }).sections.at(-1),
     { title: '补充信息', fields: ['future_field'] })
 })
@@ -168,22 +202,30 @@ test('真实 SDK tools/list 链路返回分支布局，且不会调用任何业�
   assert.equal(result.tools.some(item => item.name === 'task_manage'), false)
 })
 
-test('工单普通编辑隐藏处置字段，预览和执行拒绝提交这两个字段', () => {
+test('工单新增和普通编辑隐藏处置字段，变更为已解决时仍要求这两个字段', () => {
   const tool = getPublicToolDefinition('work_order_manage', 'action')
-  const update = tool.inputSchema.oneOf.find(branch => branch.properties.operation.const === 'update')
-  const formFields = update['x-sidm-form'].sections.flatMap(section => section.fields)
-  assert.ok(formFields.includes('problem_desc'))
-  assert.ok(formFields.includes('submitter_dept'))
-
-  for (const [field, value] of Object.entries({ resolve_date: '2026-01-01', result_desc: '已恢复' })) {
-    assert.equal(formFields.includes(field), false)
-    assert.equal(Object.hasOwn(update.properties, field), false)
-    for (const mode of ['preview', 'execute']) {
-      const base = { operation: 'update', id: 9, problem_desc: '新描述', mode, ...(mode === 'execute' ? { confirmation_id: 'work-order-edit-confirmation' } : {}) }
-      const command = resolvePublicTool(tool.name, { ...base, [field]: value }, 'action')
-      assert.throws(() => validateToolArguments(getCommandDefinition(command.name, 'action'), command.args),
-        error => error.code === 'MCP_ARGUMENT_INVALID' && Object.hasOwn(error.fieldErrors, field))
+  for (const operation of ['create', 'update']) {
+    const branch = tool.inputSchema.oneOf.find(branch => branch.properties.operation.const === operation)
+    const sections = branch['x-sidm-form'].sections
+    assert.deepEqual(sections.map(section => section.title), ['基本信息', '提出信息'])
+    assert.ok(sections[0].fields.includes('problem_desc'))
+    assert.ok(sections[1].fields.includes('submitter_dept'))
+    for (const [field, value] of Object.entries({ resolve_date: '2026-01-01', result_desc: '已恢复' })) {
+      assert.equal(sections.some(section => section.fields.includes(field)), false)
+      assert.equal(Object.hasOwn(branch.properties, field), false)
+      for (const mode of ['preview', 'execute']) {
+        const command = resolvePublicTool(tool.name, { operation, mode, [field]: value }, 'action')
+        assert.throws(() => validateToolArguments(getCommandDefinition(command.name, 'action'), command.args),
+          error => error.code === 'MCP_ARGUMENT_INVALID' && Object.hasOwn(error.fieldErrors, field))
+      }
     }
+  }
+
+  const flow = getPublicToolDefinition('work_order_flow', 'action')
+  for (const operation of ['change_status', 'batch_change_status']) {
+    const branch = flow.inputSchema.oneOf.find(branch => branch.properties.operation.const === operation)
+    const resolved = branch.allOf.find(rule => rule.if?.properties?.status?.const === 2)
+    assert.deepEqual(resolved.then.required, ['resolve_date', 'result_desc'])
   }
 })
 

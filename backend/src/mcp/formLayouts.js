@@ -46,7 +46,9 @@ function operationFormLayout(command, schema) {
   const sections = layout.sections.map(section => ({
     title: section.title,
     fields: section.fields.filter(field => {
-      if ((!Object.hasOwn(schema.properties, field) && !Object.hasOwn(context, field)) || controls.has(field) || seen.has(field)) return false
+      // A shared attachment slot may be handled by a separate attachment operation.
+      const supported = field === 'attachments' || Object.hasOwn(schema.properties, field) || Object.hasOwn(context, field)
+      if (!supported || controls.has(field) || seen.has(field)) return false
       seen.add(field)
       return true
     }),

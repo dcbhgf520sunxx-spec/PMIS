@@ -382,7 +382,7 @@ const actionFields = {
   bug_assign: ['ids', 'assignee_id'],
   bug_change_status: ['id', 'status', 'resolution_id', 'resolved_date', 'closed_date', 'activation_reason', 'assignee_id'],
   bug_delete: ['id'],
-  work_order_create: ['product_id', 'problem_type', 'problem_desc', 'result_desc', 'follower_id', 'urgency', 'expected_resolve_date', 'resolve_date', 'submitter_name', 'submitter_dept', 'submit_time'],
+  work_order_create: ['product_id', 'problem_type', 'problem_desc', 'follower_id', 'urgency', 'expected_resolve_date', 'submitter_name', 'submitter_dept', 'submit_time'],
   work_order_update: ['id', 'product_id', 'problem_type', 'problem_desc', 'follower_id', 'urgency', 'expected_resolve_date', 'submitter_name', 'submitter_dept', 'submit_time'],
   work_order_assign: ['ids', 'follower_id'],
   work_order_change_status: ['id', 'status', 'resolve_date', 'result_desc', 'suspend_date', 'suspend_reason', 'activation_reason', 'close_date', 'close_reason'],
