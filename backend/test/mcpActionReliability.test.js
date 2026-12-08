@@ -309,7 +309,7 @@ test('all sparse edit families keep raw confirmation intent and refresh omitted 
     ['requirement_update', { id: 9 }, { title: '需求', description: '旧说明', requirement_type: 4, product_id: '1', owner_id: '8', submitter_name: '提出人', submitter_dept: null, submit_date: '2026-08-01', start_date: null, expected_end_date: null }, 'title', '新需求', 'description', '并发说明'],
     ['task_update', { id: 9 }, { name: '任务', description: '旧说明', source_type: 1, project_id: '2', requirement_id: null, task_type: '3', start_date: null, expected_end_date: '2026-10-01' }, 'name', '新任务', 'description', '并发说明'],
     ['bug_update', { id: 9 }, { title: 'BUG', description: '旧说明', source_type: 1, project_id: '2', requirement_id: null, bug_type_id: '3', severity: 2, assignee_id: '8' }, 'title', '新BUG', 'description', '并发说明'],
-    ['work_order_update', { id: 9 }, { product_id: '1', problem_type: '3', problem_desc: '旧问题', result_desc: '旧结果', follower_id: '8', urgency: 1, expected_resolve_date: '2026-10-01', resolve_date: null, submitter_name: '提出人', submitter_dept: '部门', submit_time: '2026-08-01 08:30:00' }, 'problem_desc', '新问题', 'result_desc', '并发结果'],
+    ['work_order_update', { id: 9 }, { product_id: '1', problem_type: '3', problem_desc: '旧问题', result_desc: '旧结果', follower_id: '8', urgency: 1, expected_resolve_date: '2026-10-01', resolve_date: null, submitter_name: '提出人', submitter_dept: '部门', submit_time: '2026-08-01 08:30:00' }, 'problem_desc', '新问题', 'submitter_dept', '并发组织'],
     ['stage_update', { project_id: 2, stage_id: 9 }, { name: '阶段', description: '旧说明' }, 'name', '新阶段', 'description', '并发说明'],
     ['stage_item_update', { project_id: 2, item_id: 9 }, { stage_id: '3', name: '事项', owner_id: '8', requires_delivery_file: 0, remark: '旧备注' }, 'name', '新事项', 'remark', '并发备注'],
     ['contract_update', { project_id: 2 }, { id: '9', contract_code: 'C-001', contract_name: '合同', supplier_id: '3', signed_date: '2026-08-01', contract_amount: '100.00', remark: '旧备注' }, 'remark', '新备注', 'contract_name', '并发合同名'],
@@ -339,6 +339,10 @@ test('all sparse edit families keep raw confirmation intent and refresh omitted 
       const result = await dispatchActionTool(name, preview.executeArguments, context, dependencies)
       assert.equal(result.businessResult[changedField], changedValue)
       assert.equal(result.businessResult[omittedField], normalizedValue || concurrentValue)
+      if (name === 'work_order_update') {
+        assert.equal(Object.hasOwn(result.businessResult, 'resolve_date'), false)
+        assert.equal(Object.hasOwn(result.businessResult, 'result_desc'), false)
+      }
     })
   }
 })

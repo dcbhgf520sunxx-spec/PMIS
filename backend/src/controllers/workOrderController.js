@@ -17,6 +17,7 @@ const { softDeleteBusinessAttachments } = require('../services/businessAttachmen
 const { BUSINESS_FIELD_LIMITS } = require('../services/businessFieldRules')
 const {
   allowedWorkOrderStatuses,
+  normalizeWorkOrderResultDesc,
   resolveWorkOrderResultFields,
   resolveWorkOrderActivationReason,
   validateWorkOrderResultFields,
@@ -43,6 +44,15 @@ const workOrderStatusSchema = {
 const workOrderBatchAssignSchema = {
   ids: { required: true, type: 'array', label: '工单' },
   follower_id: { required: true, type: 'number', label: '跟进人' }
+}
+
+function normalizeWorkOrderResult(row) {
+  return { ...row, result_desc: normalizeWorkOrderResultDesc(row.result_desc) }
+}
+
+function sanitizeWorkOrderResultDesc(value) {
+  const result = normalizeWorkOrderResultDesc(value)
+  return result == null ? result : sanitizeRichText(result)
 }
 
 async function validateActiveArchive(archiveId, codePrefix, label) {
@@ -183,7 +193,7 @@ exports.list = async (req, res) => {
         return row?.total
       }
     }) : undefined
-    res.json({ code: 0, message: 'success', data: { list: rows, total: currentTotal, page, pageSize, viewCounts } })
+    res.json({ code: 0, message: 'success', data: { list: rows.map(normalizeWorkOrderResult), total: currentTotal, page, pageSize, viewCounts } })
   } catch (err) {
     console.error(err)
     res.status(500).json({ code: 500, message: '查询失败', data: null })
@@ -205,7 +215,7 @@ exports.getById = async (req, res) => {
     const sql = withJoins('w.id, w.product_id, w.problem_type, w.problem_desc, w.result_desc, w.activation_reason, w.follower_id, w.urgency, w.status, w.is_overdue, w.expected_resolve_date, w.resolve_date, w.close_date, w.close_reason, w.suspend_date, w.suspend_reason, w.submitter_name, w.submitter_dept, w.submit_time, w.creator_id, w.updater_id, w.created_at, w.updated_at')
     const row = await db.prepare(sql + ' WHERE w.id = ? AND w.is_deleted = 0').get(req.params.id)
     if (!row) return res.status(404).json({ code: 404, message: '工单不存在', data: null })
-    res.json({ code: 0, message: 'success', data: row })
+    res.json({ code: 0, message: 'success', data: normalizeWorkOrderResult(row) })
   } catch (err) {
     console.error(err)
     res.status(500).json({ code: 500, message: '查询失败', data: null })
@@ -253,11 +263,12 @@ exports.update = async (req, res) => {
     if (actualDateError) return failField(res, 'resolve_date', actualDateError)
     const operatorId = req.user.id
     const safeProblemDesc = sanitizeRichText(problem_desc)
-    const safeResultDesc = result_desc === undefined ? undefined : sanitizeRichText(result_desc)
+    const safeResultDesc = sanitizeWorkOrderResultDesc(result_desc)
     if (!safeProblemDesc.trim()) return failField(res, 'problem_desc', '问题描述不能为空')
 
-    const old = await db.prepare('SELECT product_id, problem_type, problem_desc, result_desc, follower_id, urgency, status, is_overdue, expected_resolve_date, resolve_date, close_date, submitter_name, submitter_dept, submit_time, updated_at FROM pms_work_order WHERE id = ? AND is_deleted = 0').get(req.params.id)
-    if (!old) return fail(res, 404, 404, '数据不存在或已被删除')
+    const row = await db.prepare('SELECT product_id, problem_type, problem_desc, result_desc, follower_id, urgency, status, is_overdue, expected_resolve_date, resolve_date, close_date, submitter_name, submitter_dept, submit_time, updated_at FROM pms_work_order WHERE id = ? AND is_deleted = 0').get(req.params.id)
+    if (!row) return fail(res, 404, 404, '数据不存在或已被删除')
+    const old = normalizeWorkOrderResult(row)
 
     if (Number(product_id) !== Number(old.product_id)) {
       const productError = await validateActiveProduct(product_id)
@@ -347,7 +358,7 @@ exports.toggleStatus = async (req, res) => {
   try {
     if (!requireValidBody(res, req.body, workOrderStatusSchema)) return
     const { status, resolve_date, close_date, close_reason, suspend_date, suspend_reason, result_desc, activation_reason } = req.body
-    const safeResultDesc = result_desc === undefined ? undefined : sanitizeRichText(result_desc)
+    const safeResultDesc = sanitizeWorkOrderResultDesc(result_desc)
     const operatorId = req.user.id
     const old = await db.prepare('SELECT status, is_overdue, expected_resolve_date, resolve_date, close_date, close_reason, suspend_date, suspend_reason, result_desc, activation_reason FROM pms_work_order WHERE id = ? AND is_deleted = 0').get(req.params.id)
     if (!old) return fail(res, 404, 404, '数据不存在或已被删除')
@@ -398,7 +409,7 @@ exports.toggleStatus = async (req, res) => {
     addChange('close_reason', old?.close_reason, finalCloseReason)
 
     const finalResultDesc = resultFields.resultDesc
-    addChange('result_desc', old?.result_desc, finalResultDesc)
+    addChange('result_desc', normalizeWorkOrderResultDesc(old.result_desc), finalResultDesc)
 
     const finalSuspendDate = resultFields.suspendDate
     addChange('suspend_date', old?.suspend_date, finalSuspendDate)

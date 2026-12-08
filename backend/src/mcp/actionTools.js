@@ -313,12 +313,12 @@ const UPDATE_SPECS = {
     fields: ['title', 'description', 'source_type', 'project_id', 'requirement_id', 'bug_type_id', 'severity', 'assignee_id'],
   },
   work_order_update: {
-    sql: `SELECT product_id, problem_type, problem_desc, result_desc, follower_id, urgency,
-      expected_resolve_date, resolve_date, submitter_name, submitter_dept, submit_time
+    sql: `SELECT product_id, problem_type, problem_desc, follower_id, urgency,
+      expected_resolve_date, submitter_name, submitter_dept, submit_time
       FROM pms_work_order WHERE id = ? AND is_deleted = 0`,
     params: (args) => [args.id],
-    fields: ['product_id', 'problem_type', 'problem_desc', 'result_desc', 'follower_id', 'urgency',
-      'expected_resolve_date', 'resolve_date', 'submitter_name', 'submitter_dept', 'submit_time'],
+    fields: ['product_id', 'problem_type', 'problem_desc', 'follower_id', 'urgency',
+      'expected_resolve_date', 'submitter_name', 'submitter_dept', 'submit_time'],
   },
   stage_update: {
     sql: `SELECT s.name, s.description FROM pms_project_plan_stage s

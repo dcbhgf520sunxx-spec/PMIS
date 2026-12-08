@@ -267,6 +267,37 @@ test('所有单据详情无附件时显示短横线', async ({ page, records }) 
   await expect(page.getByText('附件加载失败', { exact: true })).toBeVisible();
 });
 
+test('工单详情兼容历史处置结果空值，清空和填写后重新读取正确', async ({ page, records }) => {
+  const path = `/work-orders/${records.workOrderId}`;
+  await records.db.query('UPDATE pms_work_order SET result_desc=$1 WHERE id=$2', ['null', records.workOrderId]);
+  await page.goto(path);
+  await expect(page.getByRole('heading', { name: '工单详情', exact: true })).toBeVisible();
+  const result = page.locator('.admin-detail-meta-list__item').filter({ has: page.getByText('处置结果', { exact: true }) }).locator('dd');
+  await expect(result).toHaveText('-');
+
+  const token = await page.evaluate(() => localStorage.getItem('access_token'));
+  const headers = { Authorization: `Bearer ${token}` };
+  const detail = await page.request.get(`/api${path}`, { headers });
+  expect(detail.ok()).toBeTruthy();
+  const record = (await detail.json()).data;
+  expect(record.result_desc).toBeNull();
+  const cleared = await page.request.put(`/api${path}`, { headers, data: { ...record, result_desc: null } });
+  expect(cleared.ok()).toBeTruthy();
+  const { rows } = await records.db.query('SELECT result_desc FROM pms_work_order WHERE id=$1', [records.workOrderId]);
+  expect(rows[0].result_desc).toBeNull();
+  await page.reload();
+  await expect(result).toHaveText('-');
+
+  const status = { status: 2, resolve_date: '2026-01-01' };
+  const rejected = await page.request.put(`/api${path}/status`, { headers, data: { ...status, result_desc: null } });
+  expect(rejected.status()).toBe(400);
+  const resultText = '已恢复服务并完成验证';
+  const resolved = await page.request.put(`/api${path}/status`, { headers, data: { ...status, result_desc: resultText } });
+  expect(resolved.ok()).toBeTruthy();
+  await page.reload();
+  await expect(result).toHaveText(resultText);
+});
+
 test('任务关联按项目需求日常切换且子任务继承字段禁用', async ({ page, records }) => {
   await openForm(page, `/tasks/${records.taskId}/subtasks/new`, '新增子任务');
   await expect(page.getByLabel('所属主任务')).toHaveValue(records.taskName);

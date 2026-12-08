@@ -13,7 +13,7 @@ type WorkOrderResponse = {
   problem_type: number;
   problem_type_name?: string;
   problem_desc: string;
-  result_desc?: string;
+  result_desc?: string | null;
   activation_reason?: string;
   follower_id: number;
   follower_name?: string;
@@ -112,7 +112,7 @@ export function toWorkOrderRecord(row: WorkOrderResponse): WorkOrderRecord {
     suspendDate: row.suspend_date ? dateText(row.suspend_date).slice(0, 10) : undefined,
     closeReason: row.close_reason,
     suspendReason: row.suspend_reason,
-    resultDesc: row.result_desc,
+    resultDesc: row.result_desc ?? undefined,
     activationReason: row.activation_reason,
     creatorName: row.creator_name || '-',
     createdAt: dateText(row.created_at),
