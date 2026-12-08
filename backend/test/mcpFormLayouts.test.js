@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const { ToolSchema } = require('@modelcontextprotocol/sdk/types.js')
-const { getPublicToolDefinition, filterToolsForContext, publicToolCatalog } = require('../src/mcp/catalog')
+const { getCommandDefinition, getPublicToolDefinition, filterToolsForContext, publicToolCatalog, resolvePublicTool } = require('../src/mcp/catalog')
 const { validateToolArguments } = require('../src/mcp/dispatcher')
 const { operationFormLayout } = require('../src/mcp/formLayouts')
 const { createMcpServer } = require('../src/mcp/createServer')
@@ -166,6 +166,25 @@ test('真实 SDK tools/list 链路返回分支布局，且不会调用任何业�
   const create = result.tools.find(item => item.name === 'product_manage').inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
   assert.deepEqual(create['x-sidm-form'].sections, [{ title: '基本信息', fields: ['name', 'owner_id', 'description'] }])
   assert.equal(result.tools.some(item => item.name === 'task_manage'), false)
+})
+
+test('工单普通编辑隐藏处置字段，预览和执行拒绝提交这两个字段', () => {
+  const tool = getPublicToolDefinition('work_order_manage', 'action')
+  const update = tool.inputSchema.oneOf.find(branch => branch.properties.operation.const === 'update')
+  const formFields = update['x-sidm-form'].sections.flatMap(section => section.fields)
+  assert.ok(formFields.includes('problem_desc'))
+  assert.ok(formFields.includes('submitter_dept'))
+
+  for (const [field, value] of Object.entries({ resolve_date: '2026-01-01', result_desc: '已恢复' })) {
+    assert.equal(formFields.includes(field), false)
+    assert.equal(Object.hasOwn(update.properties, field), false)
+    for (const mode of ['preview', 'execute']) {
+      const base = { operation: 'update', id: 9, problem_desc: '新描述', mode, ...(mode === 'execute' ? { confirmation_id: 'work-order-edit-confirmation' } : {}) }
+      const command = resolvePublicTool(tool.name, { ...base, [field]: value }, 'action')
+      assert.throws(() => validateToolArguments(getCommandDefinition(command.name, 'action'), command.args),
+        error => error.code === 'MCP_ARGUMENT_INVALID' && Object.hasOwn(error.fieldErrors, field))
+    }
+  }
 })
 
 test('删除交付文件的 file_id 只标识操作目标，不进入可编辑分组', () => {

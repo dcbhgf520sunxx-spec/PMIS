@@ -188,7 +188,7 @@ export function WorkOrderDetailPage() {
                 { label: '暂停原因', value: detail.suspendReason || '-', span: 3, longText: true },
                 { label: '关闭时间', value: detail.closeDate || '-', startRow: true },
                 { label: '关闭原因', value: detail.closeReason || '-', span: 3, longText: true },
-                { label: '处置结果', value: detail.resultDesc || '-', wide: true, longText: true },
+                { label: '处置结果', value: detail.resultDesc, wide: true, longText: true },
                 ...(detail.activationReason
                   ? [{ label: '激活原因', value: detail.activationReason, wide: true, longText: true }]
                   : [])

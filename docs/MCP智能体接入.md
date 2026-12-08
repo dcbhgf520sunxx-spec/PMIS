@@ -194,6 +194,8 @@ MCP 数据库写操作的业务数据和变更历史在同一连接事务中处�
 
 执行成功时 `affectedTargetsExact=true`，`affectedTargets` 逐条返回本次操作实际写入的主业务记录。每条包含 `type`、`id`、`name`，有业务编码时另返回 `code`。回读使用 `id`。新增子任务返回子任务 ID，批量指派仅返回实际变更的任务、BUG 或工单，同一目标人员导致的无变更记录不计入。没有主业务记录变更时返回空数组。预览阶段仍展示拟操作对象。
 
+工单普通编辑 `work_order_manage.update` 沿用原生编辑表单。实际修复时间 `resolve_date` 和处置结果 `result_desc` 在 `work_order_flow.change_status` 或 `batch_change_status` 选择「已解决」时必填，保存后可查询工单详情核对。
+
 任务、BUG、运维工单状态和删除分别使用 `batch_change_status`、`batch_delete`。任务批量优先级使用 `task_priority.batch_change_priority`，沿用独立按钮权限。`ids` 为 2 至 100 个不同的单据编号。批量状态变更要求当前状态相同，逐条校验允许的状态流转和必填字段。删除沿用单条删除的负责人或创建人资格及业务限制。一张确认票绑定整批目标和参数，写入后回读核对目标值及状态所要求的日期，任一单据执行或回读校验失败时整批回滚。优先级已等于目标值的任务不计入实际写入。
 
 通过 Query `stage_plan_templates(project_id)` 获取可用模板及其阶段、关键事项。项目阶段主计划为空时，Action `stage_manage.apply_template` 接收 `project_id`、`template_id`、`owner_id`、`original_due_date`。可用 `item_overrides` 为指定模板事项单独调整负责人和计划日期。预览显示将生成的阶段、事项、负责人及日期，确认后返回实际生成的阶段编号。通过 `business_get(domain=stage_plan)` 回读。

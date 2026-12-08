@@ -14,17 +14,23 @@ function allowedWorkOrderStatuses(status) {
   return WORK_ORDER_STATUS_TRANSITIONS[Number(status)] || []
 }
 
+function normalizeWorkOrderResultDesc(value) {
+  // Older edits could turn a database NULL into the literal text "null".
+  return value === 'null' ? null : value
+}
+
 function resolveWorkOrderResultFields(status, body = {}, old = {}) {
   const target = Number(status)
+  const previousResultDesc = normalizeWorkOrderResultDesc(old.result_desc) || null
   if (target === 3) {
-    return { resolveDate: old.resolve_date || null, closeDate: body.close_date || null, closeReason: String(body.close_reason || '').trim(), resultDesc: old.result_desc || null, suspendDate: null, suspendReason: null }
+    return { resolveDate: old.resolve_date || null, closeDate: body.close_date || null, closeReason: String(body.close_reason || '').trim(), resultDesc: previousResultDesc, suspendDate: null, suspendReason: null }
   }
   if (target === 5) {
     return {
       resolveDate: old.resolve_date || null,
       closeDate: Number(old.status) === 3 ? null : old.close_date || null,
       closeReason: null,
-      resultDesc: old.result_desc || null,
+      resultDesc: previousResultDesc,
       suspendDate: null,
       suspendReason: null,
       activationReason: String(body.activation_reason || '').trim()
@@ -35,7 +41,7 @@ function resolveWorkOrderResultFields(status, body = {}, old = {}) {
       resolveDate: old.resolve_date || null,
       closeDate: Number(old.status) === 3 ? null : old.close_date || null,
       closeReason: null,
-      resultDesc: old.result_desc || null,
+      resultDesc: previousResultDesc,
       suspendDate: body.suspend_date || null,
       suspendReason: String(body.suspend_reason || '').trim()
     }
@@ -45,7 +51,7 @@ function resolveWorkOrderResultFields(status, body = {}, old = {}) {
       resolveDate: body.resolve_date || null,
       closeDate: Number(old.status) === 3 ? null : old.close_date || null,
       closeReason: null,
-      resultDesc: body.result_desc ? String(body.result_desc).trim() : null,
+      resultDesc: normalizeWorkOrderResultDesc(String(body.result_desc ?? '').trim()) || null,
       suspendDate: null,
       suspendReason: null
     }
@@ -92,6 +98,7 @@ function resolveWorkOrderActivationReason(status, body = {}, old = {}) {
 module.exports = {
   WORK_ORDER_STATUS_TRANSITIONS,
   allowedWorkOrderStatuses,
+  normalizeWorkOrderResultDesc,
   resolveWorkOrderResultFields,
   resolveWorkOrderActivationReason,
   validateWorkOrderResultFields,
