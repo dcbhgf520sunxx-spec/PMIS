@@ -10,9 +10,8 @@ const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js')
 
 const linkedAttachmentLayouts = [
   ['project_manage', ['create', 'update'], '基本信息', 'description'],
-  ['requirement_manage', ['update'], '基本信息', 'product_id'],
-  ['task_manage', ['create', 'create_subtask'], '基本信息', 'priority'],
-  ['task_manage', ['update'], '基本信息', 'task_type'],
+  ['requirement_manage', ['update'], '基本信息', 'priority'],
+  ['task_manage', ['create', 'create_subtask', 'update'], '基本信息', 'priority'],
   ['bug_manage', ['create', 'update'], '基本信息', 'severity'],
   ['work_order_manage', ['create', 'update'], '基本信息', 'follower_id'],
   ['contract_manage', ['create', 'update'], '合同信息', 'remark'],
@@ -75,6 +74,28 @@ test('新增需求、项目、普通任务和子任务均按原生分组展示�
     assert.equal(fields.filter(name => name === 'priority').length, 1)
     assert.deepEqual(context.priority, { label: '优先级', readOnly: true, value: 0, valueLabel: '低' })
     assert.equal(branch.properties.priority, undefined)
+  }
+})
+
+test('普通编辑从当前项目、需求或任务详情展示只读优先级，两阶段均拒绝提交该字段', () => {
+  for (const [name, after] of [
+    ['project_manage', 'owner_id'], ['requirement_manage', 'product_id'], ['task_manage', 'task_type'],
+  ]) {
+    const tool = getPublicToolDefinition(name, 'action')
+    const update = tool.inputSchema.oneOf.find(branch => branch.properties.operation.const === 'update')
+    const { sections, context } = update['x-sidm-form']
+    const { fields } = sections.find(section => section.title === '基本信息')
+    assert.equal(fields[fields.indexOf(after) + 1], 'priority', name)
+    assert.deepEqual(context.priority, {
+      label: '优先级', readOnly: true, record: { valueKey: 'priority', labelKey: 'priority_label' },
+    })
+    assert.equal(update.properties.priority, undefined, name)
+    assert.equal(update.required.includes('priority'), false, name)
+    for (const mode of ['preview', 'execute']) {
+      const command = resolvePublicTool(name, { operation: 'update', mode, id: 1, priority: 2 }, 'action')
+      assert.throws(() => validateToolArguments(getCommandDefinition(command.name, 'action'), command.args),
+        error => error.code === 'MCP_ARGUMENT_INVALID' && Object.hasOwn(error.fieldErrors, 'priority'), name)
+    }
   }
 })
 
@@ -177,7 +198,8 @@ test('全部公开 Action 分支都有有效、去重的展示布局，只有支
       for (const field of fields) {
         const context = branch['x-sidm-form'].context?.[field]
         const attachmentSlot = field === 'attachments' && attachmentSlots.has(`${tool.name}/${branch.properties.operation.const}`)
-        assert.ok(Object.hasOwn(branch.properties, field) || (context?.readOnly && Object.hasOwn(context, 'value')) || attachmentSlot,
+        const readOnlyValue = context?.readOnly && (Object.hasOwn(context, 'value') || context.record)
+        assert.ok(Object.hasOwn(branch.properties, field) || readOnlyValue || attachmentSlot,
           `${tool.name}.${field} 必须是当前分支参数、只读展示值或已支持的独立附件位置`)
         assert.equal(['operation', 'mode', 'confirmation_id', 'idempotency_key'].includes(field), false)
       }
