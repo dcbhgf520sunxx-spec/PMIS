@@ -12,11 +12,17 @@ const projectContext = {
   lookup: { tool: 'business_get', domain: 'project', targetField: 'project_id', idKey: 'id', labelKey: 'name' },
 }
 const defaultPriorityContext = { priority: { label: '优先级', readOnly: true, value: DEFAULT_PRIORITY, valueLabel: '低' } }
+const currentPriorityContext = {
+  priority: { label: '优先级', readOnly: true, record: { valueKey: 'priority', labelKey: 'priority_label' } },
+}
 const operationContexts = {
   project_create: defaultPriorityContext,
+  project_update: currentPriorityContext,
   task_create: defaultPriorityContext,
   task_create_subtask: defaultPriorityContext,
+  task_update: currentPriorityContext,
   requirement_create: defaultPriorityContext,
+  requirement_update: currentPriorityContext,
   stage_create: { project_id: projectContext },
   stage_item_create: {
     project_id: projectContext,

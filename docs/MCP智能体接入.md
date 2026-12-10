@@ -241,7 +241,7 @@ Action 工具通过 `tools/list` 在 `inputSchema.oneOf` 的每个 `operation` �
 
 共享来源为 `shared/sidm-form-layouts.json`：`forms` 定义分组及有序字段列表，`operations` 将内部操作映射到对应布局。产品、项目、需求、任务、BUG、工单、项目合同和产品运维合同的原生新增/编辑页通过 `getSidmFormLayout` 及 `TemplateFormPage.layout/fields` 实际读取这份定义；控件、条件显示、字段宽度、校验、附件保存和付款阶段计算仍由原页面负责，不从布局推断或改写。
 
-MCP 按该分支真实输入 Schema 投影布局。固定展示值通过只读上下文声明，模式、确认号、幂等键等协议字段不展示。未在分组列出的真实业务补充字段进入“补充信息”，上下文目标标识继续通过原工具定义提供。删除等无可编辑字段的分支可返回空 `sections`。
+MCP 按该分支真实输入 Schema 投影布局。固定展示值和取自已加载单据详情的展示值通过只读上下文声明，模式、确认号、幂等键等协议字段不展示。未在分组列出的真实业务补充字段进入“补充信息”，上下文目标标识继续通过原工具定义提供。删除等无可编辑字段的分支可返回空 `sections`。
 
 原生布局声明的附件位置随 `sections[].fields` 返回，字段键为 `attachments`。只有该分支的 `properties` 也声明 `attachments` 时，才可随主单据提交。当前这适用于需求新增（可选）与产品运维合同新增（必填）。其余含此位置的分支沿用相应的独立附件操作及权限、预览确认和文件校验。
 
@@ -260,6 +260,8 @@ MCP 按该分支真实输入 Schema 投影布局。固定展示值通过只读�
 用已选业务参数中的 `lookup.targetField` 构造查询的 `target_id`。有 `listKey` 时在对应列表里按归属字段的 ID 匹配，无 `listKey` 时在详情本身校验 ID。按 `idKey` 和 `labelKey` 分别读取标识与名称，显示名称并保留原 ID；缺失或匹配失败时先确定归属再打开可提交表单。更换父对象需要重新选择并生成表单，已有预览需重新确认。项目阶段和合同付款阶段分别从各自的查询结果中选取。
 
 `task_manage/create` 的 `source_type` 是可编辑的关联类型。项目任务填写 `project_id`，需求任务填写 `requirement_id`，日常任务不提交这两个字段。普通任务与子任务的优先级排在“基本信息”的任务类型之后，新增项目的优先级排在负责人之后。`context.priority` 提供固定值 `value: 0`、`valueLabel: '低'` 和 `readOnly: true`。只含展示值的字段由客户端渲染，不作为 Action 参数提交。项目合同新增的 `stages` 明细按 `stage_name`、`planned_amount` 填写，已有阶段的 `id` 用于编辑。
+
+项目、需求、任务和子任务的普通编辑表单按原生分组显示当前优先级。`x-sidm-form.context.priority` 提供 `readOnly: true` 和 `record: { valueKey: 'priority', labelKey: 'priority_label' }`。客户端使用当前登录员工经 Query `business_get` 加载并核对单据 ID 的详情，读取 `record` 指定的代码和中文标签。详情缺失或无法核对时保持空值，新增默认值仅适用于新增。普通编辑预览与执行均省略 `priority`，调整优先级使用既有独立操作。
 
 ### 新增需求及附件
 

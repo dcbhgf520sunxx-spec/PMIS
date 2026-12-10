@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "v2026.12.10.1",
+      "releasedAt": "2026-12-10",
+      "summary": "对齐智能体普通编辑表单的优先级展示。",
+      "features": [],
+      "improvements": [],
+      "fixes": [
+        "编辑项目、需求、任务或子任务时，按原生表单位置显示单据当前的只读优先级。"
+      ],
+      "security": []
+    },
+    {
       "version": "v2026.12.08.2",
       "releasedAt": "2026-12-08",
       "summary": "对齐智能体工单新增字段和单据附件位置。",
