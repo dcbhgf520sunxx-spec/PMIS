@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "v2026.12.11.1",
+      "releasedAt": "2026-12-11",
+      "summary": "对齐智能体项目合同的付款阶段布局。",
+      "features": [],
+      "improvements": [
+        "项目合同新增和编辑向智能体提供阶段名称、付款比例和计划金额的展示约定。"
+      ],
+      "fixes": [],
+      "security": []
+    },
+    {
       "version": "v2026.12.10.1",
       "releasedAt": "2026-12-10",
       "summary": "对齐智能体普通编辑表单的优先级展示。",
