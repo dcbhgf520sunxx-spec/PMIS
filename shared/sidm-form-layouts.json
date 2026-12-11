@@ -151,6 +151,16 @@
       ]
     },
     "contract": {
+      "paymentStages": {
+        "field": "stages",
+        "contractAmountField": "contract_amount",
+        "stageNameField": "stage_name",
+        "plannedAmountField": "planned_amount",
+        "stageIDField": "id",
+        "stageNameLabel": "阶段名称",
+        "ratioLabel": "付款比例",
+        "plannedAmountLabel": "计划金额（元）"
+      },
       "sections": [
         {
           "title": "合同信息",

@@ -259,9 +259,15 @@ MCP 按该分支真实输入 Schema 投影布局。固定展示值和取自已�
 
 用已选业务参数中的 `lookup.targetField` 构造查询的 `target_id`。有 `listKey` 时在对应列表里按归属字段的 ID 匹配，无 `listKey` 时在详情本身校验 ID。按 `idKey` 和 `labelKey` 分别读取标识与名称，显示名称并保留原 ID；缺失或匹配失败时先确定归属再打开可提交表单。更换父对象需要重新选择并生成表单，已有预览需重新确认。项目阶段和合同付款阶段分别从各自的查询结果中选取。
 
-`task_manage/create` 的 `source_type` 是可编辑的关联类型。项目任务填写 `project_id`，需求任务填写 `requirement_id`，日常任务不提交这两个字段。普通任务与子任务的优先级排在“基本信息”的任务类型之后，新增项目的优先级排在负责人之后。`context.priority` 提供固定值 `value: 0`、`valueLabel: '低'` 和 `readOnly: true`。只含展示值的字段由客户端渲染，不作为 Action 参数提交。项目合同新增的 `stages` 明细按 `stage_name`、`planned_amount` 填写，已有阶段的 `id` 用于编辑。
+`task_manage/create` 的 `source_type` 是可编辑的关联类型。项目任务填写 `project_id`，需求任务填写 `requirement_id`，日常任务不提交这两个字段。普通任务与子任务的优先级排在“基本信息”的任务类型之后，新增项目的优先级排在负责人之后。`context.priority` 提供固定值 `value: 0`、`valueLabel: '低'` 和 `readOnly: true`。只含展示值的字段由客户端渲染，不作为 Action 参数提交。
 
 项目、需求、任务和子任务的普通编辑表单按原生分组显示当前优先级。`x-sidm-form.context.priority` 提供 `readOnly: true` 和 `record: { valueKey: 'priority', labelKey: 'priority_label' }`。客户端使用当前登录员工经 Query `business_get` 加载并核对单据 ID 的详情，读取 `record` 指定的代码和中文标签。详情缺失或无法核对时保持空值，新增默认值仅适用于新增。普通编辑预览与执行均省略 `priority`，调整优先级使用既有独立操作。
+
+### 项目合同付款阶段
+
+`contract_manage.create` 和 `contract_manage.update` 在 `x-sidm-form.paymentStages` 提供付款阶段的展示字段映射。`field` 对应 `stages`，`contractAmountField` 对应 `contract_amount`。客户端按原生表单顺序显示「阶段名称」「付款比例」「计划金额（元）」。对应的键为 `stageNameField=stage_name` 和 `plannedAmountField=planned_amount`，已有阶段用 `stageIDField=id` 保留标识。
+
+付款比例只用于草稿，最多两位小数，每行大于零，合计为 100%。计划金额为只读计算值，按分四舍五入，最后一行以合同金额减去前面各行合计补差。各行金额均须大于零。编辑从 `business_get(domain="contract", target_id=项目ID)` 读取原计划金额并推导比例，金额与比例未改时保留原金额。需要更新阶段时，提交完整的 `stages` 列表，每行传 `stage_name`、`planned_amount`，已有阶段同时保留 `id`。预览和执行均使用金额，沿用合计、已付款下限和阶段删除校验。
 
 ### 新增需求及附件
 

@@ -62,7 +62,10 @@ function operationFormLayout(command, schema) {
   const remaining = Object.keys(schema.properties).filter(field => !seen.has(field) && !controls.has(field) && !contextFields.has(field))
   if (remaining.length) sections.push({ title: '补充信息', fields: remaining })
   if (parentFields.length) sections.unshift({ title: '归属信息', fields: parentFields })
-  return Object.keys(context).length ? { sections, context } : { sections }
+  const form = { sections }
+  if (Object.keys(context).length) form.context = context
+  if (layout.paymentStages) form.paymentStages = layout.paymentStages
+  return form
 }
 
 module.exports = { operationFormLayout }

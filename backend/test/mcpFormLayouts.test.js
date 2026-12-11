@@ -138,6 +138,48 @@ test('四个父对象已确定的新增分支先展示只读归属，项目阶�
   assert.ok(task['x-sidm-form'].sections[0].fields.includes('requirement_id'))
 })
 
+test('项目合同新增和编辑共享付款阶段展示契约，业务明细继续只接收原有字段', () => {
+  const expected = {
+    field: 'stages', contractAmountField: 'contract_amount', stageNameField: 'stage_name',
+    plannedAmountField: 'planned_amount', stageIDField: 'id', stageNameLabel: '阶段名称',
+    ratioLabel: '付款比例', plannedAmountLabel: '计划金额（元）',
+  }
+  const tool = getPublicToolDefinition('contract_manage', 'action')
+  for (const operation of ['create', 'update']) {
+    const branch = tool.inputSchema.oneOf.find(item => item.properties.operation.const === operation)
+    const layout = branch['x-sidm-form']
+    assert.deepEqual(layout.paymentStages, expected, operation)
+    assert.deepEqual(layout.sections.filter(section => section.fields.includes(expected.field)), [
+      { title: '付款阶段', fields: ['stages'] },
+    ])
+    assert.equal(branch.properties.paymentStages, undefined)
+    assert.deepEqual(Object.keys(branch.properties.stages.items.properties), ['id', 'stage_name', 'planned_amount'])
+    for (const mode of ['preview', 'execute']) {
+      const args = {
+        operation, mode, project_id: 1, contract_code: 'C-1', contract_name: '测试合同',
+        supplier_id: 1, signed_date: '2026-12-01', contract_amount: 60,
+        stages: [{ stage_name: '首款', planned_amount: 60 }],
+        ...(operation === 'create' ? { idempotency_key: 'contract-layout-test' } : {}),
+        ...(mode === 'execute' ? { confirmation_id: '00000000-0000-4000-8000-000000000001' } : {}),
+      }
+      const validate = (values) => {
+        const command = resolvePublicTool(tool.name, values, 'action')
+        validateToolArguments(getCommandDefinition(command.name, 'action'), command.args)
+      }
+      assert.doesNotThrow(() => validate(args))
+      assert.throws(() => validate({ ...args, stages: [{ ...args.stages[0], payment_ratio: 100 }] }),
+        error => error.code === 'MCP_ARGUMENT_INVALID' && Object.keys(error.fieldErrors).some(field => field.endsWith('.payment_ratio')))
+    }
+  }
+  for (const [name, operation] of [
+    ['contract_manage', 'delete'], ['product_maintenance_contract_manage', 'create'],
+    ['stage_manage', 'create'], ['payment_manage', 'create'],
+  ]) {
+    const branch = getPublicToolDefinition(name, 'action').inputSchema.oneOf.find(item => item.properties.operation.const === operation)
+    assert.equal(branch['x-sidm-form'].paymentStages, undefined, name + '/' + operation)
+  }
+})
+
 test('需求新增按原生顺序展示只读优先级和可选附件，编辑分支不接收附件', () => {
   const tool = getPublicToolDefinition('requirement_manage', 'action')
   const create = tool.inputSchema.oneOf.find(item => item.properties.operation.const === 'create')
