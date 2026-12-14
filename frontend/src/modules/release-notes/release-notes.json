@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "v2026.12.14.1",
+      "releasedAt": "2026-12-14",
+      "summary": "修复周期统计的未完成存量。",
+      "features": [],
+      "improvements": [],
+      "fixes": [
+        "已关闭的项目、需求、任务和运维工单继续显示在记录总量中，从未完成汇总和明细中排除。"
+      ],
+      "security": []
+    },
+    {
       "version": "v2026.12.11.1",
       "releasedAt": "2026-12-11",
       "summary": "对齐智能体项目合同的付款阶段布局。",

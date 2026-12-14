@@ -555,7 +555,7 @@ Query MCP 用来查找目标、读取当前值和确认可选业务数据；Acti
 返回结果的固定分工如下：
 
 - `period_flows`：期间新增、完成、重要调整、暂停、恢复、修复、关闭、激活及进入逾期等流量。
-- `current_stock`：`data_cutoff` 时点的当前未完成、进行中、暂停和逾期存量。驳回需求（3、13、22）仍属于记录总量，但不计入在办未完成，也不算成功完成。
+- `current_stock`：`data_cutoff` 时点的记录总量及当前未完成、进行中、暂停和逾期存量。项目、需求、任务（含子任务）和运维工单自身的可恢复关闭，以及驳回需求（3、13、22），均保留在记录总量中，未完成汇总、分组和明细均排除。BUG 已关闭按完成统计，符合未完成条件的暂停事项仍计入未完成。
 - `plan_outlook`：按当前有效计划日期统计计划区间；区间开始前已经提前完成的记录不计入计划数，`completed` 统计截至 `completion_cutoff` 具有实际完成依据且未在截止日前重新打开的事项，`pending = planned - completed`。驳回需求、暂停或可恢复关闭事项及暂停/关闭项目下的阶段关键事项不计入。历史完成依据不足的事项保守计入待完成，并通过 `coverage.plan_completion_unknown_count`、`plan_completion_complete` 说明，不推定已完成。
 - 状态日志缺失但当前状态及实际业务日期足以证明的完成、修复或暂停，仅在 `actual` 口径补入，`date_source=current_business_date_without_status_log`、`recorded_date=null`；`recorded` 口径不虚构登记日。重新激活后残留的完成日期不能直接算作完成。
 - `group_by` 中的 `status`、`priority` 使用“业务类型:代码”分组键及中文标签，不把不同业务的同代码状态混为一组。其他分组键保持原有含义。
