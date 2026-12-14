@@ -78,7 +78,8 @@ const RECORD_QUERIES = {
         FROM pms_project_plan_item_collaborator c WHERE c.plan_item_id=item.id),'{}'::BIGINT[]),NULL) person_ids,
       item.current_due_date plan_date,item.actual_end_date actual_date,item.created_at,
       ${overdueSql('stage_plan', {alias:'item',parentAlias:'project'}).fields},
-      (item.status=3) is_paused,(item.status=2) is_completed,(project.status IN (3,4)) parent_project_paused,
+      (item.status=3) is_paused,(item.status=2) is_completed,project.status parent_project_status,
+      (project.status IN (3,4)) parent_project_paused,
       (item.requires_delivery_file=1) required_delivery,
       (SELECT COUNT(*)::INTEGER FROM pms_project_plan_delivery_file f
         WHERE f.plan_item_id=item.id AND f.is_current=1 AND f.is_void=0) delivery_count
@@ -479,6 +480,7 @@ function emptyFlow() {
   return {
     created: 0,
     completed: 0,
+    closed: 0,
     important_adjustments: 0,
     became_overdue: 0,
     new_overdue_unresolved: 0,
@@ -496,6 +498,27 @@ function isCompletedStatus(type, status) {
 
 function isClosedStatus(type, status) {
   return ({ project: 4, task: 4, requirement: 37, work_order: 3 })[type] === Number(status)
+}
+
+function isPeriodClosedStatus(type, status) {
+  return isClosedStatus(type, status) || (type === 'bug' && isCompletedStatus(type, status))
+}
+
+function isClosureTransition(type, transition) {
+  return Boolean(transition && String(transition.log.old_value ?? '').trim()
+    && Number.isInteger(transition.previous_status)
+    && !isPeriodClosedStatus(type, transition.previous_status)
+    && isPeriodClosedStatus(type, transition.status))
+}
+
+function currentClosureDate(record) {
+  if (!isPeriodClosedStatus(record.business_type, record.status)) return null
+  return record.business_type === 'bug' ? record.actual_date : dateOnly(record.close_date)
+}
+
+function currentClosureTransition(record, history) {
+  const latest = history?.transitions.at(-1)
+  return latest?.status === record.status && isClosureTransition(record.business_type, latest) ? latest : null
 }
 
 function isPausedStatus(type, status) {
@@ -680,6 +703,14 @@ function createEvents(records, logs, cutoffDate, eventTimeBasis = 'actual', hist
     if (!operationFields.has(key)) operationFields.set(key, new Map())
     operationFields.get(key).set(log.field_name, log)
   }
+  const addStatusEvent = (type, record, log, recordedDate, transition) => {
+    const date = eventTimeBasis === 'actual' ? transition?.date || recordedDate : recordedDate
+    const key = `${type}:${record.business_type}:${record.id}:${date}`
+    if (!date || dedupe.has(key)) return
+    dedupe.add(key)
+    events.push({ type, date, actual_date: transition?.actual_date || null,
+      recorded_at: log.created_at, date_source: transition?.date_source || 'recorded_at_fallback', record, log })
+  }
   for (const log of logs) {
     const record = recordMap.get(`${log.business_type}:${Number(log.target_id)}`)
     if (!record || String(log.old_value ?? '') === String(log.new_value ?? '')) continue
@@ -688,13 +719,15 @@ function createEvents(records, logs, cutoffDate, eventTimeBasis = 'actual', hist
     const date = eventTimeBasis === 'actual' ? transition?.date || recordedDate : recordedDate
     if (log.field_name === 'status') {
       const eventType = statusEvent(record.business_type, log.old_value, log.new_value)
-      if (eventType) {
-        const key = `${eventType}:${record.business_type}:${record.id}:${date}`
-        if (!dedupe.has(key)) {
-          dedupe.add(key)
-          events.push({ type: eventType, date, actual_date: transition?.actual_date || null,
-            recorded_at: log.created_at, date_source: transition?.date_source || 'recorded_at_fallback', record, log })
-        }
+      if (eventType) addStatusEvent(eventType, record, log, recordedDate, transition)
+      if (isClosureTransition(record.business_type, transition)) {
+        const history = histories.get(historyKey(record.business_type, record.id))
+        const currentDate = !transition.actual_date && currentClosureTransition(record, history) === transition
+          ? currentClosureDate(record) : null
+        const closure = currentDate
+          ? { date: currentDate, actual_date: currentDate, date_source: 'current_business_date' }
+          : transition
+        addStatusEvent('closed', record, log, recordedDate, closure)
       }
     }
     if (isImportantChange(log)) {
@@ -722,6 +755,7 @@ function createEvents(records, logs, cutoffDate, eventTimeBasis = 'actual', hist
     if (eventTimeBasis === 'actual' && !history?.inconsistent) {
       const businessDates = [
         ['completed', isCompletedStatus(record.business_type, record.status) ? record.actual_date : null],
+        ['closed', currentClosureDate(record)],
         ['fixed', record.business_type === 'bug' && [1, 2].includes(record.status) ? record.resolved_date : null],
         ['paused', isPausedStatus(record.business_type, record.status) ? record.pause_date : null],
       ]
@@ -795,6 +829,7 @@ function isUnfinished(record) {
     && !isRejectedRequirement(record)
     && !isTransferredRequirement(record)
     && !isClosedStatus(record.business_type, record.status)
+    && !(record.business_type === 'stage_plan' && isClosedStatus('project', record.parent_project_status))
 }
 
 function summarizeStock(types, records, cutoffDate) {
@@ -1311,6 +1346,14 @@ async function analyzeBusinessPeriod(args, context, database = db, now = new Dat
   componentCompleteness.event_history = needsHistory ? historyLoaded && inconsistentHistoryCount === 0 : null
   const events = needsEvents ? createEvents(records, logs, cutoffDate, eventTimeBasis, histories,
     Boolean(selectedSections || detailQuery) && !requiresHistory && !wants('quality_and_delivery')) : []
+  const includesClosed = needsFlows && selectedMetrics.includes('closed')
+  const closedEventUnknownCount = includesClosed ? records.filter((record) => {
+    if (!isPeriodClosedStatus(record.business_type, record.status)) return false
+    const history = histories.get(historyKey(record.business_type, record.id))
+    if (currentClosureTransition(record, history)) return false
+    const currentDate = currentClosureDate(record)
+    return eventTimeBasis === 'recorded' || !currentDate || currentDate > cutoffDate || history?.inconsistent === true
+  }).length : 0
   const planSelection = selectPlanRecords(records, needsPlan ? planPeriod : null, completionCutoff, logs, cutoffDate, histories)
   let reportPeople = []
   if (needsPeople) {
@@ -1366,7 +1409,8 @@ async function analyzeBusinessPeriod(args, context, database = db, now = new Dat
   }
   const overdueUnknownCount = records.filter(record => record.business_type === 'requirement' && record.overdue_pending === true).length
   const overdueComplete = overdueUnknownCount === 0
-  componentCompleteness.period_flows = needsFlows ? recordScopeComplete && (!requiresHistory || (componentCompleteness.event_history && overdueComplete)) : null
+  componentCompleteness.period_flows = needsFlows ? recordScopeComplete && closedEventUnknownCount === 0
+    && (!requiresHistory || (componentCompleteness.event_history && overdueComplete)) : null
   componentCompleteness.current_stock = wants('current_stock') || needsGroupings ? recordScopeComplete && overdueComplete : null
   componentCompleteness.risk_candidates = wants('risk_candidates') ? recordScopeComplete && overdueComplete : null
   componentCompleteness.plan_outlook = needsPlan ? recordScopeComplete && historyLoaded && planSelection.unknown.length === 0 : null
@@ -1415,6 +1459,7 @@ async function analyzeBusinessPeriod(args, context, database = db, now = new Dat
       component_completeness: componentCompleteness,
       ...(selectedSections ? { requested_sections: selectedSections, section_completeness: sectionCompleteness } : {}),
       event_history_inconsistent_count: inconsistentHistoryCount,
+      ...(includesClosed ? { closed_event_unknown_count: closedEventUnknownCount } : {}),
       event_time_basis: eventTimeBasis,
       completion_cutoff: completionCutoff,
       plan_completion_unknown_count: planSelection.unknown.length,
@@ -1441,6 +1486,7 @@ async function analyzeBusinessPeriod(args, context, database = db, now = new Dat
         '总体仅含当前未删除且在授权范围内的业务记录，不是包含已删除记录的完整历史台账。',
         '实际事件优先使用同次操作的业务日期；无业务日期时回退登记日期并单独计数，不用 updated_at 推断完成。',
         '缺少状态日志但当前状态和实际业务日期可证实时，actual 口径补充相应事件并标明来源；recorded 口径不虚构登记日期，不能视为完整历史台账。',
+        ...(closedEventUnknownCount ? [`${closedEventUnknownCount} 个当前已关闭事项没有足以按所选时间口径归期的证据，期间关闭统计不完整。`] : []),
         ...(inconsistentHistoryCount ? [`${inconsistentHistoryCount} 个事项的状态历史不一致，相关事件流量不完整；仅请求新增指标时不依赖状态历史。`] : []),
         '按状态或优先级分组时保留业务类型，避免不同业务的同一数字代码混为同一含义。',
         '进入逾期按当前有效计划日和可用暂停、恢复、终态历史推导；历史计划版本、缺失暂停过程及父项目历史状态不能精确还原。',

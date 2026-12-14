@@ -89,6 +89,43 @@ test('可恢复关闭保留总台账，排除未完成汇总、状态分组和�
   assert.deepEqual(ledger.details.items.map(item => item.target_id).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8])
 })
 
+test('阶段关键事项仅在父项目关闭时退出未完成，恢复后按事项自身状态重新判断', async () => {
+  const stage = (id, projectId, parentStatus, status = 0) => row({
+    business_type: 'stage_plan', id, project_id: projectId, parent_project_status: parentStatus,
+    parent_project_paused: [3, 4].includes(parentStatus), status, is_completed: status === 2,
+  })
+  const closed = stage(13, 2, 4)
+  const data = fixture([
+    closed, stage(14, 3, 3), stage(15, 4, 1), stage(16, 2, 4, 2),
+    row({ business_type: 'requirement', id: 112, status: 35, requirement_type: 4, is_paused: true }),
+    row({ id: 17, status: 4 }),
+  ])
+  const args = { group_by: ['status', 'project'], plan_period: period('2026-09-01', '2026-09-08') }
+  const result = await call(data, args)
+  assert.deepEqual(result.current_stock.total, { total: 6, unfinished: 3, in_progress: 0, paused: 1, overdue: 2 })
+  assert.equal(result.current_stock.by_business_type.stage_plan.unfinished, 2)
+  assert.equal(result.groupings.project.find(group => group.key === 2).current_stock.unfinished, 0)
+  assert.equal(result.groupings.status.find(group => group.key === 'stage_plan:0').current_stock.unfinished, 2)
+  assert.deepEqual(result.plan_outlook.total, { planned: 1, completed: 0, pending: 1 })
+
+  const query = { source: 'stock', metric: 'unfinished', page_size: 2 }
+  const first = (await call(data, { detail_query: query })).details
+  const second = (await call(data, { detail_query: { ...query, page: 2, dataset_token: first.datasetToken } })).details
+  assert.equal(first.total, 3)
+  assert.equal(second.total, 3)
+  assert.deepEqual([...first.items, ...second.items].map(item => item.target_id), [112, 14, 15])
+  const ledger = (await call(data, { detail_query: { source: 'stock', metric: 'total' } })).details
+  assert.deepEqual(ledger.items.map(item => item.target_id), [112, 13, 14, 15, 16, 17])
+
+  closed.parent_project_status = 1
+  closed.parent_project_paused = false
+  const reopened = await call(data, args)
+  assert.equal(reopened.current_stock.total.unfinished, 4)
+  assert.equal(reopened.groupings.project.find(group => group.key === 2).current_stock.unfinished, 1)
+  const details = (await call(data, { detail_query: { source: 'stock', metric: 'unfinished' } })).details
+  assert.deepEqual(details.items.map(item => item.target_id), [112, 13, 14, 15])
+})
+
 test('部分BUG历史漏掉关闭事件时披露流量不完整，不把零完成标成可信全量', async () => {
   const data = fixture([row({ business_type: 'bug', status: 2, is_completed: true, plan_date: null,
     actual_date: '2026-09-04', resolved_date: '2026-09-02' })],
