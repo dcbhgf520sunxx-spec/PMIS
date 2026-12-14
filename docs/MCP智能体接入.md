@@ -555,9 +555,11 @@ Query MCP 用来查找目标、读取当前值和确认可选业务数据；Acti
 返回结果的固定分工如下：
 
 - `period_flows`：期间新增、完成、重要调整、暂停、恢复、修复、关闭、激活及进入逾期等流量。
-- `current_stock`：`data_cutoff` 时点的记录总量及当前未完成、进行中、暂停和逾期存量。项目、需求、任务（含子任务）和运维工单自身的可恢复关闭，以及驳回需求（3、13、22），均保留在记录总量中，未完成汇总、分组和明细均排除。BUG 已关闭按完成统计，符合未完成条件的暂停事项仍计入未完成。
+- `closed` 统计区间内实际关闭过的独立事项。项目、需求、任务（含子任务）、BUG 和运维工单按各自关闭状态流转识别，恢复后重关仍只在同一区间计一次。BUG 的关闭同时计入 `completed`，修复计入 `fixed`。阶段关键事项没有独立关闭状态，所属项目关闭只影响它们的当前未完成存量。
+- 查询 `metrics: ["closed"]` 可配合 `group_by: ["business_type"]` 得到分类型汇总，沿相同筛选以 `detail_query: { source: "flow", metric: "closed" }` 分页。默认 `actual` 按关闭业务日，优先取同次变更里的 `close_date`（BUG 为 `closed_date`），其次取与最近一次关闭流转匹配的当前关闭日期，再回退登记日。按 `recorded` 查询时只按实际登记日。读回明细的 `event_date`、`actual_date`、`recorded_date` 和 `date_source` 可核对归期。当前已关闭但缺少可归期证据的事项计入 `coverage.closed_event_unknown_count`，同时将期间流量标为不完整。
+- `current_stock`：`data_cutoff` 时点的记录总量及当前未完成、进行中、暂停和逾期存量。项目、需求、任务（含子任务）和运维工单自身的可恢复关闭，以及驳回需求（3、13、22），均保留在记录总量中，未完成汇总、分组和明细均排除。所属项目已关闭的阶段关键事项也从未完成汇总、分组和明细中排除，并计入记录总量。项目恢复后按事项自身状态重新判断。项目暂停时，其阶段关键事项仍按自身状态判断未完成。BUG 已关闭按完成统计，符合未完成条件的暂停事项仍计入未完成。
 - `plan_outlook`：按当前有效计划日期统计计划区间；区间开始前已经提前完成的记录不计入计划数，`completed` 统计截至 `completion_cutoff` 具有实际完成依据且未在截止日前重新打开的事项，`pending = planned - completed`。驳回需求、暂停或可恢复关闭事项及暂停/关闭项目下的阶段关键事项不计入。历史完成依据不足的事项保守计入待完成，并通过 `coverage.plan_completion_unknown_count`、`plan_completion_complete` 说明，不推定已完成。
-- 状态日志缺失但当前状态及实际业务日期足以证明的完成、修复或暂停，仅在 `actual` 口径补入，`date_source=current_business_date_without_status_log`、`recorded_date=null`；`recorded` 口径不虚构登记日。重新激活后残留的完成日期不能直接算作完成。
+- 状态日志缺失但当前状态及实际业务日期足以证明的完成、关闭、修复或暂停，仅在 `actual` 口径补入，`date_source=current_business_date_without_status_log`、`recorded_date=null`；`recorded` 口径不虚构登记日。重新激活后残留的完成日期不能直接算作完成。
 - `group_by` 中的 `status`、`priority` 使用“业务类型:代码”分组键及中文标签，不把不同业务的同代码状态混为一组。其他分组键保持原有含义。
 - 阶段关键事项的操作人关联及变化统计排除阶段容器操作，防止独立编号相同时串用历史。公开调用未命中任何有权限的业务类型时明确返回 `MCP_PERMISSION_DENIED`，不返回看似统计成功的全零结果。
 - `comparison`、`trend`、`groupings`：期间流量的对比、趋势和归并统计；不生成历史存量趋势。趋势在每个时间桶内按事项和指标去重：同一事项在不同周均有真实调整，两周分别计入；整个区间总量仍按事项去重，因此各桶相加不一定等于区间去重总量。
@@ -584,7 +586,7 @@ Query MCP 用来查找目标、读取当前值和确认可选业务数据；Acti
 
 | source | metric |
 | --- | --- |
-| `flow` | `created`、`completed`、`important_adjustments`、`became_overdue`、`new_overdue_unresolved`、`paused`、`resumed`、`fixed`、`activated`、`reopened` |
+| `flow` | `created`、`completed`、`closed`、`important_adjustments`、`became_overdue`、`new_overdue_unresolved`、`paused`、`resumed`、`fixed`、`activated`、`reopened` |
 | `stock` | `total`、`unfinished`、`in_progress`、`paused`、`overdue` |
 | `plan` | `planned`、`completed`、`pending`；必须同时提供 `plan_period` |
 | `risk` | `overdue`、`due_soon`、`paused`、`missing_delivery`、`missing_plan_date`、`workload_concentration` |

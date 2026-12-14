@@ -22,6 +22,7 @@ function database(records, logs) {
     const match = /period_analysis:records:([a-z_]+)/.exec(sql)
     if (match) return { all: async () => records.filter((row) => row.business_type === match[1]) }
     if (/period_analysis:logs/.test(sql)) return { all: async () => logs }
+    if (/period_analysis:migration_registry/.test(sql)) return { get: async () => ({ name: null }) }
     if (/period_analysis:(people|report_people)/.test(sql)) return { all: async () => [] }
     if (/period_analysis:financials/.test(sql)) return { get: async () => ({}) }
     throw new Error(`Unexpected SQL: ${sql}`)
@@ -177,6 +178,93 @@ test('BUG 修复和关闭分别采用 resolved_date 与 closed_date', async () =
   assert.equal(fixed.flow_candidates.fixed.items[0].actual_date, '2026-09-03')
   const closed = await analyze(rows, logs, { analysis_period: period('2026-09-06') })
   assert.equal(closed.period_flows.total.completed, 1)
+})
+
+test('期间关闭按业务日和单据去重，覆盖各类关闭、重关、类型分组及分页', async () => {
+  const rows = [
+    record({ business_type: 'project', id: 1, status: 4, close_date: '2026-09-03' }),
+    record({ business_type: 'requirement', id: 2, status: 37, requirement_type: 4, close_date: '2026-09-03' }),
+    record({ id: 3, status: 4, close_date: '2026-09-05' }),
+    record({ id: 4, parent_task_id: 3, status: 1 }),
+    record({ business_type: 'bug', id: 5, status: 2, is_completed: true, actual_date: '2026-09-06',
+      resolved_date: '2026-09-02', plan_date: null }),
+    record({ business_type: 'work_order', id: 6, status: 3, close_date: '2026-09-03' }),
+    record({ business_type: 'stage_plan', id: 7, status: 0, project_id: 1, parent_project_status: 4, parent_project_paused: true }),
+    record({ id: 8, status: 3, is_paused: true, pause_date: '2026-09-04' }),
+  ]
+  const logs = [
+    ...transition('project', 1, 'project-close', 1, 4, '2026-09-03T04:00:00Z', 'close_date', '2026-09-03'),
+    ...transition('requirement', 2, 'requirement-close', 31, 37, '2026-09-03T04:00:00Z', 'close_date', '2026-09-03'),
+    ...transition('task', 3, 'task-close', 1, 4, '2026-09-02T04:00:00Z', 'close_date', '2026-09-02'),
+    ...transition('task', 3, 'task-resume', 4, 1, '2026-09-04T04:00:00Z'),
+    ...transition('task', 3, 'task-close-again', 1, 4, '2026-09-05T04:00:00Z', 'close_date', '2026-09-05'),
+    ...transition('task', 4, 'subtask-close', 1, 4, '2026-09-03T04:00:00Z', 'close_date', '2026-09-03'),
+    ...transition('task', 4, 'subtask-resume', 4, 1, '2026-09-04T04:00:00Z'),
+    ...transition('bug', 5, 'bug-fixed', 0, 1, '2026-09-02T04:00:00Z', 'resolved_date', '2026-09-02'),
+    ...transition('bug', 5, 'bug-close', 1, 2, '2026-09-08T04:00:00Z', 'closed_date', '2026-09-06'),
+    ...transition('work_order', 6, 'work-order-close', 1, 3, '2026-09-03T04:00:00Z', 'close_date', '2026-09-03T13:00:00+08:00'),
+    ...transition('task', 8, 'task-pause', 1, 3, '2026-09-04T04:00:00Z', 'suspend_date', '2026-09-04'),
+  ]
+  const options = { analysis_period: period('2026-09-01', '2026-09-06'), group_by: ['business_type'],
+    sections: ['period_flows', 'groupings', 'flow_candidates'], metrics: ['closed', 'completed', 'fixed'] }
+  const result = await analyze(rows, logs, options)
+  const byType = { project: 1, requirement: 1, task: 2, bug: 1, work_order: 1, stage_plan: 0 }
+  assert.deepEqual(result.period_flows.total, { closed: 6, completed: 1, fixed: 1 })
+  assert.deepEqual(Object.fromEntries(result.groupings.business_type.map(item => [item.key, item.period_flows.closed])), byType)
+  assert.deepEqual(Object.fromEntries(Object.entries(result.period_flows.by_business_type).map(([type, value]) => [type, value.closed])), byType)
+  assert.equal(result.flow_candidates.closed.total, 6)
+  const task = result.flow_candidates.closed.items.find(item => item.target_id === 3)
+  assert.equal(task.event_date, '2026-09-05')
+  assert.equal(task.changes_total, 2)
+  const details = []
+  let dataset_token
+  for (let page = 1; page <= 3; page++) {
+    const payload = await analyze(rows, logs, { ...options, detail_query: { source: 'flow', metric: 'closed', page,
+      page_size: 2, ...(dataset_token ? { dataset_token } : {}) } })
+    dataset_token = payload.details.datasetToken
+    assert.equal(payload.details.total, 6)
+    assert.equal(payload.details.hasNextPage, page < 3)
+    details.push(...payload.details.items)
+  }
+  assert.equal(new Set(details.map(item => item.target_id)).size, 6)
+  assert.deepEqual(details.map(item => item.target_id).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6])
+  const recorded = await analyze(rows, logs, { ...options, event_time_basis: 'recorded' })
+  assert.deepEqual(recorded.period_flows.total, { closed: 5, completed: 0, fixed: 1 })
+  const registeredBug = await analyze(rows, logs, { ...options, analysis_period: period('2026-09-08'), event_time_basis: 'recorded' })
+  assert.equal(registeredBug.flow_candidates.closed.items[0].event_date, '2026-09-08')
+  assert.equal(registeredBug.flow_candidates.closed.items[0].actual_date, '2026-09-06')
+})
+
+test('关闭时间只用可证实的日期，登记日回退和未知项单独披露', async () => {
+  const rows = [
+    record({ id: 1, status: 4 }),
+    record({ id: 2, status: 4, close_date: '2026-09-03' }),
+    record({ id: 3, status: 4, close_date: '2026-09-02' }),
+    record({ id: 4, status: 4, close_date: null, updated_at: '2026-09-04' }),
+    record({ id: 5, status: 1, close_date: '2026-09-05' }),
+  ]
+  const logs = [
+    ...transition('task', 1, 'undated-close', 1, 4, '2026-09-05T04:00:00Z'),
+    ...transition('task', 2, 'current-date-close', 1, 4, '2026-09-06T04:00:00Z'),
+  ]
+  const options = { sections: ['period_flows', 'flow_candidates'], metrics: ['closed'] }
+  const actual = await analyze(rows, logs, options)
+  assert.equal(actual.period_flows.total.closed, 3)
+  assert.deepEqual(actual.flow_candidates.closed.items.map(item => [item.target_id, item.event_date, item.date_source, item.recorded_date]), [
+    [1, '2026-09-05', 'recorded_at_fallback', '2026-09-05'],
+    [2, '2026-09-03', 'current_business_date', '2026-09-06'],
+    [3, '2026-09-02', 'current_business_date_without_status_log', null],
+  ])
+  assert.equal(actual.coverage.closed_event_unknown_count, 1)
+  assert.equal(actual.coverage.component_completeness.period_flows, false)
+  const known = await analyze(rows.filter(row => row.id !== 4), logs, options)
+  assert.equal(known.coverage.closed_event_unknown_count, 0)
+  assert.equal(known.coverage.component_completeness.period_flows, true)
+  const recorded = await analyze(rows, logs, { ...options, event_time_basis: 'recorded' })
+  assert.equal(recorded.period_flows.total.closed, 2)
+  assert.equal(recorded.coverage.closed_event_unknown_count, 2)
+  const created = await analyze(rows, logs, { ...options, metrics: ['created'] })
+  assert.equal(created.coverage.component_completeness.period_flows, true)
 })
 
 test('暂停采用业务暂停日期且到期前暂停不产生逾期流量', async () => {

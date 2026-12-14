@@ -37,7 +37,7 @@ test('generic analysis discovery and public dispatch retain same-filter detail c
 
 test('detail sources require their own metric and bounded numeric pagination', () => {
   const validQueries = [
-    { source: 'flow', metric: 'completed' }, { source: 'stock', metric: 'unfinished' },
+    { source: 'flow', metric: 'completed' }, { source: 'flow', metric: 'closed' }, { source: 'stock', metric: 'unfinished' },
     { source: 'plan', metric: 'planned' }, { source: 'risk', metric: 'due_soon' },
     { source: 'risk', metric: 'workload_concentration' }, { source: 'people' },
   ]

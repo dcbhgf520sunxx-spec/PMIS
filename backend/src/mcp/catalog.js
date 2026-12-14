@@ -325,9 +325,9 @@ const querySchemas = {
       items: { type: 'string', enum: ['business_type', 'product', 'project', 'requirement', 'person', 'status', 'priority', 'plan_date'] },
     }, '归并维度，最多三个'),
     metrics: described({
-      type: 'array', maxItems: 10,
+      type: 'array', maxItems: PERIOD_DETAIL_METRICS.flow.length,
       items: { type: 'string', enum: PERIOD_DETAIL_METRICS.flow },
-    }, '期间流量指标；不传时返回全部默认指标'),
+    }, '期间流量指标；closed按每期实际关闭过的事项去重，不传时返回全部默认指标'),
     trend_granularity: described({ type: 'string', enum: ['day', 'week', 'month', 'quarter', 'year'] }, '趋势时间粒度'),
     detail_limit: described({ type: 'integer', minimum: 0, maximum: 100 }, '正常统计模式每类变化和风险候选最多返回条数；0只返回总数。detail_query模式改由page_size控制，与此候选上限无关'),
     detail_query: periodDetailInputSchema(),
@@ -1211,6 +1211,7 @@ function periodAnalysisOutputSchema() {
       plan_completion_unknown_count: count, plan_completion_complete: { type: 'boolean' },
       requirement_overdue_unknown_count: described(count, '需求完成结论证据不足的数量，不能把未核实当作未逾期'),
       event_history_inconsistent_count: described(count, '当前状态与已取得事件历史不一致的事项数，相关流量不能把未取得当成0'),
+      closed_event_unknown_count: described(count, '当前已关闭且缺少所选时间口径归期证据的事项数，不能当作期间未关闭'),
       component_completeness: described(object({
         business_records: { type: ['boolean', 'null'] }, event_history: { type: ['boolean', 'null'] },
         period_flows: { type: ['boolean', 'null'] }, current_stock: { type: ['boolean', 'null'] },
