@@ -791,7 +791,10 @@ function isRejectedRequirement(record) {
 function isTransferredRequirement(record) { return record.business_type === 'requirement' && Number(record.status) === 36 }
 
 function isUnfinished(record) {
-  return !record.is_completed && !isRejectedRequirement(record) && !isTransferredRequirement(record)
+  return !record.is_completed
+    && !isRejectedRequirement(record)
+    && !isTransferredRequirement(record)
+    && !isClosedStatus(record.business_type, record.status)
 }
 
 function summarizeStock(types, records, cutoffDate) {
