@@ -23,12 +23,22 @@ test('尚未完成的暂停需求仍按最新计划日期逾期；结论后实�
     }
   }
 })
+test('已完成和已完成未使用按当前状态退出逾期，即使完成率结论未知或未完成', () => {
+  for (const type of [1, 2, 3, 4]) {
+    for (const status of [33, 34]) {
+      for (const completion of [null, false]) {
+        assert.deepEqual(calculate(type, status, completion), { isOverdue: null, overdueDays: 0 })
+      }
+    }
+  }
+})
+
 test('重新评估后重新参与逾期，缺少日期不纳入', () => {
   for (const [type, status] of [[1, 0], [1, 1], [2, 10], [2, 11], [3, 20]]) assert.equal(calculate(type, status).isOverdue, 1)
   assert.equal(calculateOverdue('requirement', { date: null, status: 31, requirementType: 4 }, today).isOverdue, null)
 })
 
-test('真实 PostgreSQL：逾期 SQL 与完成率的结论、重评和缺证据判定一致', {
+test('真实 PostgreSQL：实施终态直接排除逾期，其他需求沿用完成率结论', {
   skip: process.env.REQUIREMENT_COMPLETION_OVERDUE_DB_TEST !== '1' && process.env.RUN_DB_INTEGRATION !== '1',
 }, async () => {
   const db = require('../src/db')
@@ -42,6 +52,10 @@ test('真实 PostgreSQL：逾期 SQL 与完成率的结论、重评和缺证据�
     [7, 4, 35, [], 1], [8, 1, 31, [], null], [9, 3, 22, [], null],
     [10, 4, 33, [], null], [11, 1, 36, [], null], [12, 4, 37, [], null],
     [13, 1, 31, [[1, 2], [0, 31]], null],
+    [14, 1, 33, [[31, 32], [32, 33]], null],
+    [15, 2, 34, [], null],
+    [16, 3, 33, [[20, 35], [35, 33]], null],
+    [17, 1, 0, [[31, 32], [32, 33], [33, 35], [35, 0]], 1],
   ]
   try {
     await client.query('BEGIN READ ONLY')
@@ -59,9 +73,10 @@ test('真实 PostgreSQL：逾期 SQL 与完成率的结论、重评和缺证据�
         name: '需求', owner_id: 1, created_date: '2026-10-01', plan_date: '2026-10-01' }], logs,
       people: [{ id: 1, name: '测试' }], types: ['requirement'], period: { start_date: '2026-10-01', end_date: today }, today, cutoff: today })
       const detail = completed.details[0]
-      const overdue = status === 37 || detail.completed !== false ? null : 1
+      const excluded = [33, 34, 37].includes(status)
+      const overdue = excluded || detail.completed !== false ? null : 1
       assert.equal(result.rows[0].is_overdue, overdue, `completion parity ${id}`)
-      assert.equal(result.rows[0].overdue_pending, status !== 37 && detail.completed === null, `pending ${id}`)
+      assert.equal(result.rows[0].overdue_pending, !excluded && detail.completed === null, `pending ${id}`)
     }
   } finally { await client.query('ROLLBACK'); client.release(); await db.pool.end() }
 })
