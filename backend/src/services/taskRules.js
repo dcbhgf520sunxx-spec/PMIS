@@ -44,8 +44,22 @@ function canCompleteParent(completed, total) {
   return Number(completed) === Number(total)
 }
 
-function canLeaveCompletedSubtask(parentStatus) {
-  return Number(parentStatus) !== 2
+async function getSubtaskCompletion(database, parentId) {
+  const { total, completed } = await database.prepare(`SELECT COUNT(*)::INTEGER total,
+    COUNT(*) FILTER (WHERE status = 2)::INTEGER completed
+    FROM pms_task WHERE parent_task_id = ? AND is_deleted = 0 AND status <> 4`).get(parentId)
+  return { total, incompleteCount: total - completed, canComplete: canCompleteParent(completed, total) }
+}
+
+async function validateTaskHierarchyChange(database, task, target) {
+  if (!task.parent_task_id && target === 2) {
+    const { canComplete, incompleteCount } = await getSubtaskCompletion(database, task.id)
+    if (!canComplete) return `主任务下还有 ${incompleteCount} 个未完成子任务，不能完成主任务`
+  }
+  if (task.parent_task_id && Number(task.parent_status) === 2 && target !== 2) {
+    return '主任务已完成，请先调整主任务状态'
+  }
+  return null
 }
 
 function validateSubtaskParent(parent) {
@@ -54,4 +68,4 @@ function validateSubtaskParent(parent) {
   return null
 }
 
-module.exports = { allowedTaskStatuses, validateTaskStatusChange, resolveTaskStatusFields, calculateTaskOverdue, canCompleteParent, canLeaveCompletedSubtask, validateSubtaskParent }
+module.exports = { allowedTaskStatuses, validateTaskStatusChange, resolveTaskStatusFields, calculateTaskOverdue, canCompleteParent, getSubtaskCompletion, validateTaskHierarchyChange, validateSubtaskParent }

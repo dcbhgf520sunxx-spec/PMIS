@@ -7,7 +7,7 @@ const { parsePagination, getSortDirection } = require('../utils/pagination')
 const { ok, fail, failField } = require('../utils/response')
 const { formatHistoryChanges, groupOperationLogs } = require('../utils/operationHistory')
 const { normalizeFollowUpHistoryAction } = require('../services/followUpRecordRules')
-const { allowedTaskStatuses, validateTaskStatusChange, resolveTaskStatusFields, calculateTaskOverdue, canCompleteParent, canLeaveCompletedSubtask, validateSubtaskParent } = require('../services/taskRules')
+const { allowedTaskStatuses, validateTaskStatusChange, resolveTaskStatusFields, calculateTaskOverdue, getSubtaskCompletion, validateTaskHierarchyChange, validateSubtaskParent } = require('../services/taskRules')
 const { DEFAULT_PRIORITY, parsePriority } = require('../services/priorityRules')
 const { softDeleteBusinessAttachments } = require('../services/businessAttachmentService')
 
@@ -464,12 +464,8 @@ exports.toggleStatus = async (req, res) => {
     if (!old) return fail(res, 404, 404, '任务不存在')
     const target = Number(req.body.status)
     if (!allowedTaskStatuses(old.status, old.previous_status).includes(target)) return fail(res, 400, 400, '不允许执行该状态流转')
-    if (!old.parent_task_id && target === 2) {
-      const childStats = await db.prepare('SELECT COUNT(*)::INTEGER total,COUNT(*) FILTER(WHERE status=2)::INTEGER completed FROM pms_task WHERE parent_task_id=? AND is_deleted=0').get(old.id)
-      const incompleteCount = Number(childStats.total) - Number(childStats.completed)
-      if (!canCompleteParent(childStats.completed, childStats.total)) return fail(res, 400, 400, `主任务下还有 ${incompleteCount} 个未完成子任务，不能完成主任务`)
-    }
-    if (old.parent_task_id && Number(old.status) === 2 && target !== 2 && !canLeaveCompletedSubtask(old.parent_status)) return fail(res, 400, 400, '主任务已完成，请先调整主任务状态')
+    const hierarchyError = await validateTaskHierarchyChange(db, old, target)
+    if (hierarchyError) return fail(res, 400, 400, hierarchyError)
     const validationError = validateTaskStatusChange(target, req.body)
     if (validationError) return fail(res, 400, 400, validationError)
     const nextFields = resolveTaskStatusFields(old, target, req.body)
@@ -488,9 +484,10 @@ exports.toggleStatus = async (req, res) => {
     addChange('is_overdue', old.is_overdue, overdue)
     if (changes.length) await db.writeLogs(req.user.id, '状态变更', '任务', req.params.id, changes, req.ip, old.name)
     let allSubtasksCompleted = false
-    if (old.parent_task_id && target === 2) {
-      const childStats = await db.prepare('SELECT COUNT(*)::INTEGER total,COUNT(*) FILTER(WHERE status=2)::INTEGER completed FROM pms_task WHERE parent_task_id=? AND is_deleted=0').get(old.parent_task_id)
-      allSubtasksCompleted = Number(childStats.total) > 0 && canCompleteParent(childStats.completed, childStats.total)
+    const resolvedSubtask = target === 2 || (target === 4 && Number(old.status) !== 2)
+    if (old.parent_task_id && resolvedSubtask && allowedTaskStatuses(old.parent_status).includes(2)) {
+      const { total, canComplete } = await getSubtaskCompletion(db, old.parent_task_id)
+      allSubtasksCompleted = total > 0 && canComplete
     }
     ok(res, { allSubtasksCompleted, parentTaskId: old.parent_task_id || null })
   } catch (error) {

@@ -15,7 +15,7 @@ const ticketService = require('../services/mcpActionTicketService')
 const { redactAuditInput } = require('../services/mcpAuditService')
 const { allowedProjectStatuses, validateProjectStatusChange } = require('../services/productProjectRules')
 const { allowedRequirementStatuses, validateRequirementStatusChange, requirementDeleteBlocker } = require('../services/requirementRules')
-const { allowedTaskStatuses, validateTaskStatusChange, canCompleteParent, canLeaveCompletedSubtask, validateSubtaskParent } = require('../services/taskRules')
+const { allowedTaskStatuses, validateTaskStatusChange, validateTaskHierarchyChange, validateSubtaskParent } = require('../services/taskRules')
 const { allowedBugStatuses, validateBugStatusChange } = require('../services/bugRules')
 const { allowedWorkOrderStatuses, resolveWorkOrderResultFields, validateWorkOrderResultFields } = require('../services/workOrderStatusRules')
 const { buildTemplateApplication } = require('../services/projectPlanTemplateRules')
@@ -522,17 +522,8 @@ async function validateStatusAction(name, args, database = db) {
       WHERE t.id = ? AND t.is_deleted = 0`, [args.id], 'id', '任务不存在')
     const allowed = allowedTaskStatuses(row.status, row.previous_status)
     if (!allowed.includes(target)) rejectTransition('task', row.status, allowed)
-    if (!row.parent_task_id && target === 2) {
-      const children = await database.prepare(`SELECT COUNT(*)::INTEGER total,
-        COUNT(*) FILTER (WHERE status = 2)::INTEGER completed
-        FROM pms_task WHERE parent_task_id = ? AND is_deleted = 0`).get(row.id)
-      if (!canCompleteParent(children.completed, children.total)) {
-        throw businessValidationError('status', `主任务下还有 ${Number(children.total) - Number(children.completed)} 个未完成子任务，不能完成主任务`)
-      }
-    }
-    if (row.parent_task_id && Number(row.status) === 2 && target !== 2 && !canLeaveCompletedSubtask(row.parent_status)) {
-      throw businessValidationError('status', '主任务已完成，请先调整主任务状态')
-    }
+    const hierarchyError = await validateTaskHierarchyChange(database, row, target)
+    if (hierarchyError) throw businessValidationError('status', hierarchyError)
     const message = validateTaskStatusChange(target, args)
     if (message) throw businessValidationError(target === 2 ? 'actual_end_date' : target === 4 ? (!args.close_date ? 'close_date' : 'close_reason') : !args.suspend_date ? 'suspend_date' : 'suspend_reason', message)
     return

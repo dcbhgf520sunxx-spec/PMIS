@@ -32,6 +32,14 @@ class ClosedStatusTests(unittest.TestCase):
   data.set((D.item, S.status, Literal('已关闭')))
   self.assertFalse(validate(data, shacl_graph=str(ROOT / 'shapes.ttl'), ont_graph=str(ROOT / 'sidm.ttl'))[0])
 
+ def test_completed_parent_allows_closed_but_not_pending_children(self):
+  data = Graph().parse(ROOT / 'fixtures/valid.ttl')
+  data.set((D.task, S.status, Literal('已完成')))
+  for status, expected in [('已关闭', True), ('已完成', True), ('待处理', False), ('已暂停', False)]:
+   with self.subTest(status=status):
+    data.set((D.child, S.status, Literal(status, datatype=XSD.string)))
+    self.assertEqual(validate(data, shacl_graph=str(ROOT / 'shapes.ttl'), ont_graph=str(ROOT / 'sidm.ttl'))[0], expected)
+
  def test_closed_task_remains_unfinished_but_is_not_unknown(self):
   query = (ROOT / 'queries/open-work.rq').read_text()
   for datatype in [None, XSD.string]:
