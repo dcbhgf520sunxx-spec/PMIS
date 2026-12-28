@@ -590,8 +590,8 @@ SELECT $this WHERE {
 }""" .
 s:TaskDepth a sh:SPARQLConstraint ; sh:message "当前SIDM仅支持主任务与子任务两层"@zh ; sh:select """PREFIX s: <urn:sidm:ontology:>
 SELECT $this WHERE { $this s:parentTask/s:parentTask ?grandparent . }""" .
-s:TaskCompletion a sh:SPARQLConstraint ; sh:message "主任务完成时，其子任务必须均已完成"@zh ; sh:select """PREFIX s: <urn:sidm:ontology:>
-SELECT $this WHERE { $this s:status ?parentStatus . FILTER(STR(?parentStatus)="已完成") ?child s:parentTask $this . OPTIONAL { ?child s:status ?status } FILTER(!BOUND(?status) || ?status!="已完成") }""" .
+s:TaskCompletion a sh:SPARQLConstraint ; sh:message "主任务完成时，未关闭的子任务必须均已完成"@zh ; sh:select """PREFIX s: <urn:sidm:ontology:>
+SELECT $this WHERE { $this s:status ?parentStatus . FILTER(STR(?parentStatus)="已完成") ?child s:parentTask $this . OPTIONAL { ?child s:status ?status } FILTER(!BOUND(?status) || STR(?status) NOT IN ("已完成","已关闭")) }""" .
 s:RequirementPathStatus a sh:SPARQLConstraint ; sh:message "需求前期状态必须适用于对应需求类型"@zh ; sh:select """PREFIX s: <urn:sidm:ontology:>
 SELECT $this WHERE { $this s:requirementType ?type ; s:status ?status .
  FILTER(STR(?status) IN ("上会评估","需求上会","上会通过","过会未通过","提报评估","需求审批","审批通过","审批未通过","需求验证","预研通过","预研不通过"))

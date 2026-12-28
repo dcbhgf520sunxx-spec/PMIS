@@ -6,7 +6,7 @@ const {
   resolveTaskStatusFields,
   calculateTaskOverdue,
   canCompleteParent,
-  canLeaveCompletedSubtask,
+  validateTaskHierarchyChange,
 } = require('../src/services/taskRules')
 
 test('任务暂停后可以恢复到任意其他状态', () => {
@@ -47,14 +47,18 @@ test('完成或暂停不逾期', () => {
   assert.equal(calculateTaskOverdue('2000-01-01', 1), 1)
 })
 
-test('主任务只有在全部子任务完成后才能完成', () => {
+test('主任务按未关闭子任务判断能否完成', () => {
   assert.equal(canCompleteParent(2, 3), false)
   assert.equal(canCompleteParent(3, 3), true)
   assert.equal(canCompleteParent(0, 0), true)
 })
 
-test('主任务完成后子任务不能离开完成状态', () => {
-  assert.equal(canLeaveCompletedSubtask(2), false)
-  assert.equal(canLeaveCompletedSubtask(1), true)
-  assert.equal(canLeaveCompletedSubtask(3), true)
+test('主任务完成后，已关闭子任务不能恢复为待办，已完成子任务仍不可变更', async () => {
+  const child = { parent_task_id: 1, parent_status: 2, status: 4 }
+  for (const target of [0, 1, 3]) {
+    assert.match(await validateTaskHierarchyChange(null, child, target), /主任务已完成/)
+  }
+  assert.equal(await validateTaskHierarchyChange(null, child, 2), null)
+  assert.match(await validateTaskHierarchyChange(null, { ...child, status: 2 }, 4), /主任务已完成/)
+  assert.equal(await validateTaskHierarchyChange(null, { ...child, parent_status: 1 }, 1), null)
 })

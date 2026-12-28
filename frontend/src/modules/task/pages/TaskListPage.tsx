@@ -141,8 +141,8 @@ export function TaskListPage() {
     navigate(`/tasks/${row.id}`);
   };
   const promptParentCompletion = (parentTaskId: string) => modal.confirm({
-    title: '子任务已全部完成',
-    content: '所有子任务均已完成，可以将主任务标记为已完成。',
+    title: '主任务可以完成了',
+    content: '所有未关闭的子任务均已完成，可以将主任务标记为已完成。',
     okText: '去变更主任务状态',
     cancelText: '暂不处理',
     onOk: () => navigate(`/tasks/${parentTaskId}`)
